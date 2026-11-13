@@ -621,9 +621,12 @@ const OAUTH_URL = process.env.LCML_TEST_OAUTH_URL || 'https://users.nexusmods.co
 const NEXUS_API = process.env.LCML_TEST_NEXUS_API || 'https://api.nexusmods.com/v1/';
 // the app's id, given by Nexus Mods for this app
 const OAUTH_CLIENT_ID = process.env.LCML_OAUTH_CLIENT_ID || 'liberty_city_mod_loader_iv';
-// the fixed address Nexus sends you back to after login (registered with Nexus Mods)
-const OAUTH_PORT = Number(process.env.LCML_TEST_OAUTH_PORT || 8089);
-const OAUTH_REDIRECT = 'http://127.0.0.1:' + OAUTH_PORT + '/callback';
+// the address Nexus sends you back to after login - registered with Nexus Mods as http://127.0.0.1 (port 80)
+const OAUTH_PORT = Number(process.env.LCML_TEST_OAUTH_PORT || 80);
+const redirectFor = (port) => 'http://127.0.0.1' + (port === 80 ? '' : ':' + port);
+// the secret Nexus gave this app; kept off GitHub (oauth-secret.cjs is in .gitignore and only goes into the built app)
+const OAUTH_SECRET = process.env.LCML_OAUTH_SECRET || (() => { try { return require('./oauth-secret.cjs'); } catch (e) { return ''; } })();
+const withSecret = (body) => (OAUTH_SECRET ? Object.assign(body, { client_secret: OAUTH_SECRET }) : body);
 const APP_HEADERS = { 'Application-Name': 'LibertyCityModLoaderIV', 'Application-Version': '1.0' };
 const b64url = (b) => b.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 function jwtPayload(t) { try { return JSON.parse(Buffer.from(String(t).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')); } catch (e) { return {}; } }
@@ -653,7 +656,7 @@ async function accessToken(force) {
   if (!force && (!exp || exp * 1000 - Date.now() > 60000)) return t.access;
   if (!t.refresh) return t.access;
   if (!refreshing) refreshing = (async () => {
-    try { const r = await postForm(OAUTH_URL + '/token', { grant_type: 'refresh_token', client_id: OAUTH_CLIENT_ID, refresh_token: t.refresh }); await saveTokens(r); return r.access_token; }
+    try { const r = await postForm(OAUTH_URL + '/token', withSecret({ grant_type: 'refresh_token', client_id: OAUTH_CLIENT_ID, refresh_token: t.refresh })); await saveTokens(r); return r.access_token; }
     catch (e) { if (e.code === 'invalid_grant') { await saveTokens(null); return ''; } throw e; }
     finally { refreshing = null; }
   })();
@@ -677,11 +680,11 @@ function nexusLogin() {
     const server = http.createServer(async (req, res) => {
       const u = new URL(req.url, 'http://127.0.0.1');
       const code = u.searchParams.get('code'), err = u.searchParams.get('error');
-      if (u.pathname !== '/callback' || (!code && !err)) { res.writeHead(404); res.end(); return; }
+      if (u.pathname !== '/' || (!code && !err)) { res.writeHead(404); res.end(); return; }
       if (u.searchParams.get('state') !== state) { resultPage(res, false, 'This login link is old. Please press Log In again in the app.'); return; }
       try {
         if (err) throw friendly('Nexus said: ' + (u.searchParams.get('error_description') || err));
-        const tok = await postForm(OAUTH_URL + '/token', { grant_type: 'authorization_code', client_id: OAUTH_CLIENT_ID, redirect_uri: redirect, code, code_verifier: verifier });
+        const tok = await postForm(OAUTH_URL + '/token', withSecret({ grant_type: 'authorization_code', client_id: OAUTH_CLIENT_ID, redirect_uri: redirect, code, code_verifier: verifier }));
         await saveTokens(tok);
         resultPage(res, true, 'You can close this page and go back to Liberty City Mod Loader IV.');
         done(); resolve(await nexusAccount());
@@ -690,13 +693,16 @@ function nexusLogin() {
     const timer = setTimeout(() => { done(); reject(friendly('The login took too long. Please press Log In again.')); }, 10 * 60000);
     const done = () => { if (finished) return; finished = true; clearTimeout(timer); try { server.close(); } catch (e) { /* */ } login = null; };
     login = { cancel: (why) => { done(); reject(friendly(why || 'Login cancelled.')); } };
-    server.on('error', (e) => { done(); reject(e.code === 'EADDRINUSE' ? friendly('Another program is using port ' + OAUTH_PORT + '. Close it and press Log In again.') : e); });
-    server.listen(OAUTH_PORT, '127.0.0.1', () => {
-      redirect = OAUTH_REDIRECT;
+    // port 80 busy (or not allowed)? use any free port - OAuth servers accept any port on 127.0.0.1 for desktop apps (RFC 8252)
+    let triedFree = false;
+    server.on('error', (e) => { if (!triedFree && (e.code === 'EADDRINUSE' || e.code === 'EACCES')) { triedFree = true; server.listen(0, '127.0.0.1'); return; } done(); reject(e); });
+    server.on('listening', () => {
+      redirect = redirectFor(server.address().port);
       const q = new URLSearchParams({ response_type: 'code', client_id: OAUTH_CLIENT_ID, redirect_uri: redirect, scope: '', state, code_challenge_method: 'S256', code_challenge: challenge });
       E.host.open(OAUTH_URL + '/authorize?' + q.toString());
       status('Log in on the Nexus Mods page that opened in your browser, then press Authorise.', 'dim');
     });
+    server.listen(OAUTH_PORT, '127.0.0.1');
   });
 }
 function nexusLoginCancel() { if (login) login.cancel('Login cancelled.'); return true; }
