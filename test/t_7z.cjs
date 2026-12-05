@@ -22,3 +22,20 @@ try {
   console.log('7Z TEST OK');
 } catch (e) { console.log('7Z TEST FAILED', e.message); process.exitCode = 1; }
 fs.rmSync(T, { recursive: true, force: true });
+
+// a zip whose folder entry uses a backslash ("update\pc\") must make a folder, not a file
+{
+  const F = require('../electron/engine/formats.cjs');
+  const T2 = fs.mkdtempSync(path.join(os.tmpdir(), 'lcmlzip-')), z = path.join(T2, 'm.zip');
+  F.zip.write(z, [{ name: 'update/pc/', data: Buffer.alloc(0) }, { name: 'update/pc/textures/hud.wtd', data: Buffer.from('x') }]);
+  const b = fs.readFileSync(z);
+  for (let k = b.indexOf('update/pc/'); k >= 0; k = b.indexOf('update/pc/', k + 1)) if (b[k + 10] !== 't'.charCodeAt(0)) { b[k + 6] = 0x5c; b[k + 9] = 0x5c; }
+  fs.writeFileSync(z, b);
+  try {
+    assert.ok(F.zip.entries(z).some(e => e.name === 'update\\pc\\'), 'test zip has the backslash folder');
+    F.zip.extract(z, path.join(T2, 'out'));
+    assert.strictEqual(fs.readFileSync(path.join(T2, 'out', 'update', 'pc', 'textures', 'hud.wtd'), 'utf8'), 'x');
+    console.log('ZIP BACKSLASH FOLDER TEST OK');
+  } catch (e) { console.log('ZIP BACKSLASH FOLDER TEST FAILED', e.message); process.exitCode = 1; }
+  fs.rmSync(T2, { recursive: true, force: true });
+}

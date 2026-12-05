@@ -591,7 +591,7 @@ function zipEntries(file) {
         }
         x += 4 + sz;
       }
-      out.push({ name, method, csize, usize, off, encrypted: !!(flags & 1), dir: name.endsWith('/') });
+      out.push({ name, method, csize, usize, off, encrypted: !!(flags & 1), dir: /[/\\]$/.test(name) });
       p += 46 + nl + xl + cl;
     }
     return out;
