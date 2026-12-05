@@ -3,6 +3,7 @@ import { Settings as Gear, HardDrive, ShieldCheck, Download, MousePointerClick, 
 import { useApp } from '../App';
 import { call, L } from '../api';
 import { Btn, PageTitle, Section } from '../ui';
+import { LANGS, getLang, setLang } from '../i18n';
 
 const Row: React.FC<{ ok: boolean | null; text: string; children?: React.ReactNode }> = ({ ok, text, children }) => (
   <div className="flex flex-wrap items-center justify-between gap-3 py-2.5 border-b border-[#2a2d34] last:border-0">
@@ -163,6 +164,9 @@ export const Settings: React.FC = () => {
               </div>
               <div className="flex items-center gap-2"><span className="text-[14px] text-zinc-300">Fit</span>
                 {(['Fill', 'Fit', 'Tile', 'Center'] as const).map((f) => <button key={f} disabled={!look.image} onClick={() => setLook({ fit: f })} className={`px-2.5 py-1 rounded text-[13px] font-semibold disabled:opacity-40 ${look.fit === f ? 'bg-[#6ca4d8] text-black' : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'}`}>{f}</button>)}
+              </div>
+              <div className="flex items-center gap-2"><span className="text-[14px] text-zinc-300">Language</span>
+                {Object.entries(LANGS).map(([k, name]) => <button key={k} onClick={() => k !== getLang() && setLang(k)} className={`px-2.5 py-1 rounded text-[13px] font-semibold ${getLang() === k ? 'bg-[#6ca4d8] text-black' : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'}`}>{name}</button>)}
               </div>
             </div>
             <p className="text-[12.5px] text-zinc-500">A darker background keeps text easy to read.</p>

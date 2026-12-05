@@ -309,7 +309,8 @@ function smartRow(f, id, mod) {
 // it sits in a scripts / plugins folder of the mod, or next to the mod's script / plugin inside its own folder
 const NOTE_NAME = /^(read ?me|leeme|lisezmoi|install|instructions|changelog|change ?log|changes|license|licence|credits|how ?to|info|description|notes?|version|history|faq|about)\b/i;
 function isModSettingsText(f, root, scriptDirs, asiDirs) {
-  if (!/^\.(txt|cfg|log)$/.test(f.ext) || NOTE_NAME.test(f.name) || f.size > 4 * 1024 * 1024) return false;
+  const pic = isPicture(f) && !/^(screen|preview|thumb)/i.test(f.name);
+  if (!(pic || /^\.(txt|cfg|log)$/.test(f.ext)) || NOTE_NAME.test(f.name) || f.size > 4 * 1024 * 1024) return false;
   const rel = C.relOf(f.full, root), segs = rel.split('\\').slice(0, -1).map(lc);
   if (segs.some(s => s === 'scripts' || s === 'plugins')) return true;
   // next to a script or plugin, but not loose in the top of the download (that's where readmes live)

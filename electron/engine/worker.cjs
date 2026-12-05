@@ -41,7 +41,7 @@ function findGame() {
       const vdf = path.join(steam, 'steamapps', 'libraryfolders.vdf');
       try { const t = fs.readFileSync(vdf, 'utf8'); for (const m of t.matchAll(/"path"\s+"([^"]+)"/g)) cands.push(path.join(m[1].replace(/\\\\/g, '\\'), 'steamapps', 'common', 'Grand Theft Auto IV', 'GTAIV')); } catch (e) { /* */ }
     }
-    cands.push('C:\\Program Files (x86)\\Steam\\steamapps\\common\\Grand Theft Auto IV\\GTAIV', 'C:\\Program Files (x86)\\Rockstar Games\\Grand Theft Auto IV');
+    cands.push('C:\\Program Files (x86)\\Steam\\steamapps\\common\\Grand Theft Auto IV\\GTAIV', 'C:\\Program Files (x86)\\Rockstar Games\\Grand Theft Auto IV', 'C:\\Program Files\\Rockstar Games\\Grand Theft Auto IV', 'C:\\Program Files\\Rockstar Games\\Grand Theft Auto IV\\GTAIV');
   }
   for (const c of cands) if (C.isFile(path.join(c, 'GTAIV.exe'))) return c;
   return '';
@@ -57,8 +57,16 @@ function downloadsFolder() {
 // ---------------------------------------------------------------- start: pick the game folder, tidy older installs, put back missing files
 let plans = new Map(), planId = 0;
 function openGame(p) {
+  // picked the "Grand Theft Auto IV" folder instead of the GTAIV folder inside it (Steam)
+  if (p && !C.isFile(path.join(C.toOs(p), 'GTAIV.exe')) && C.isFile(path.join(C.toOs(p), 'GTAIV', 'GTAIV.exe'))) p = path.join(C.toOs(p), 'GTAIV');
   if (!p || !C.isFile(path.join(C.toOs(p), 'GTAIV.exe'))) { C.setGame(''); return { ok: false }; }
   C.setGame(p); P.resetIndexes();
+  try { const t = path.join(C.E.game, '.lcml-write-test'); fs.writeFileSync(t, ''); fs.unlinkSync(t); }
+  catch (e) {
+    C.setGame('');
+    const er = new Error("Windows doesn't let the app change files in this folder (" + (e.code || e.message) + "). This happens when the game is in Program Files.\nClose the app, right-click it and choose 'Run as administrator' - or move the game to another folder.");
+    er.friendly = true; throw er;
+  }
   C.rm(C.J(C.dataDir(), 'temp'));
   try { C.convertToLibrary(); } catch (e) { C.appendLog('errors.log', 'library: ' + e.message); }
   let repaired = 0; try { repaired = C.repairImgArchives(); } catch (e) { /* */ }

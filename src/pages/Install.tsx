@@ -24,12 +24,15 @@ export const Install: React.FC = () => {
   async function rowClick(r: PlanRow, i: number) {
     if (!plan) return;
     if (r.Kind === 'PREVIEW') { setPics(i); return; }
-    if ((r.Kind === 'MANUAL' || (r.Kind === 'SKIP' && r.Note.startsWith('Left out'))) && !/\.exe$/i.test(r.Source)) {
-      const f = await L.dialog.open({ folder: true, title: 'Where does ' + baseName(r.Source) + ' go? Pick a folder inside your GTA IV folder.', defaultPath: game });
-      if (!f) return;
-      const nr = await run(() => call<PlanRow>('chooseRowFolder', plan.id, i, f));
-      if (nr) { plan.rows[i] = nr; setPlan({ ...plan }); force((x) => x + 1); }
-    }
+    if ((r.Kind === 'MANUAL' || (r.Kind === 'SKIP' && r.Note.startsWith('Left out'))) && !/\.exe$/i.test(r.Source)) choosePlace(r, i);
+  }
+  // you decide where any file goes (also for files the app placed or left out)
+  async function choosePlace(r: PlanRow, i: number) {
+    if (!plan) return;
+    const f = await L.dialog.open({ folder: true, title: 'Where does ' + baseName(r.Source) + ' go? Pick a folder inside your GTA IV folder.', defaultPath: game });
+    if (!f) return;
+    const nr = await run(() => call<PlanRow>('chooseRowFolder', plan.id, i, f));
+    if (nr) { plan.rows[i] = nr; setPlan({ ...plan }); force((x) => x + 1); }
   }
   async function install() {
     if (!plan) return;
@@ -106,7 +109,10 @@ export const Install: React.FC = () => {
                         {/\.(wdr|wft|wdd)$/i.test(r.Source) && <button title="See it in 3D" onClick={(e) => { e.stopPropagation(); view3d(r.Source); }} className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[#6ca4d8]/50 text-[#9cc6ee] text-[11px] font-bold hover:bg-[#6ca4d8]/20"><Box className="w-3 h-3" />3D</button>}
                         <span className="truncate">{baseName(r.Source)}</span>
                       </span>
-                      <span className="text-zinc-400 font-mono text-[12px] truncate" title={r.Dest}>{r.Dest ? r.Dest.replace('|', ' > ') : '-'}</span>
+                      <span className="text-zinc-400 font-mono text-[12px] truncate flex items-center gap-1.5" title={r.Dest}>
+                        {!/\.exe$/i.test(r.Source) && <button title="Choose where this file goes" onClick={(e) => { e.stopPropagation(); choosePlace(r, i); }} className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded border border-[#E8A33D]/50 text-[#E8A33D] text-[11px] font-bold font-sans hover:bg-[#E8A33D]/20">Change</button>}
+                        <span className="truncate">{r.Dest ? r.Dest.replace('|', ' > ') : '-'}</span>
+                      </span>
                       <span><Pill className={KIND_STYLE[r.Kind] || ''}>{KIND_LABEL[r.Kind] || r.Kind}</Pill></span>
                       <span className={`leading-snug ${r.Kind === 'MANUAL' ? 'text-amber-200' : 'text-zinc-400'}`}>{r.Note}</span>
                     </div>
@@ -115,7 +121,7 @@ export const Install: React.FC = () => {
               </div>
             </Card>
             <Card className="p-4 flex flex-wrap items-center justify-between gap-3">
-              <span className="text-[13.5px] text-zinc-400">{manual ? 'Click a yellow row to choose where it goes (the app remembers it).' : ready ? 'Everything has a place. Press Install.' : 'Nothing to install from this download.'}</span>
+              <span className="text-[13.5px] text-zinc-400">{manual ? 'Click a yellow row to choose where it goes (the app remembers it).' : ready ? 'Everything has a place. Press Install. (Press Change on any file to put it somewhere else.)' : 'Nothing to install from this download.'}</span>
               <div className="flex gap-2">
                 <Btn icon={<X className="w-4 h-4" />} onClick={cancel}>Cancel</Btn>
                 {previews.length > 0 && <Btn icon={<ImageIcon className="w-4 h-4" />} onClick={() => setPics(previews[0].i)}>View Pictures</Btn>}

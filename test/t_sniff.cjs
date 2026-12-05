@@ -61,6 +61,8 @@ w(M2, 'Trainer Mod\\scripts\\Trainer\\Credits.txt', 'thanks');
 w(M2, 'Plugin Mod\\Plugin.asi', pe({}));
 w(M2, 'Plugin Mod\\Plugin.cfg', 'a=1');
 w(M2, 'Plugin Mod\\spawnlist.txt', 'x');
+w(M2, 'Trainer Mod\\scripts\\Trainer\\menu.png', 'png');   // a picture the script shows in game
+w(M2, 'Trainer Mod\\preview.jpg', 'jpg');                      // just a preview
 const plan2 = P.loadMod(M2);
 const by2 = {}; for (const r of plan2.rows) { by2[path.basename(r.Source)] = r; console.log(' ', r.Kind.padEnd(11), path.basename(r.Source).padEnd(16), '->', (r.Dest || '-').padEnd(42), '|', r.Note); }
 try {
@@ -68,6 +70,8 @@ try {
   assert.strictEqual(by2['Credits.txt'].Kind, 'SKIP');
   assert.strictEqual(by2['cars.txt'].Dest, 'scripts\\Trainer\\cars.txt');
   assert.ok(by2['spawnlist.txt'].Dest, 'spawnlist.txt next to the plugin is installed');
+  assert.strictEqual(by2['menu.png'].Dest, 'scripts\\Trainer\\menu.png');
+  assert.strictEqual(by2['preview.jpg'].Kind, 'PREVIEW');
   console.log('TXT TEST OK');
 } catch (e) { console.log('TXT TEST FAILED', e.message); process.exitCode = 1; }
 

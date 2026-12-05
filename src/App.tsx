@@ -74,8 +74,10 @@ export default function App() {
 
   const saveLook = useCallback((l: Look) => { setLook(l); L.look.set(l); }, []);
   const setGame = useCallback(async (p: string) => {
-    const r = await run(() => call<{ ok: boolean; repaired: number }>('openGame', p), 'Opening your game folder...');
-    if (!r || !r.ok) { status("That folder doesn't have GTAIV.exe. Pick the folder that has it.", 'red'); return false; }
+    const r = await run(() => call<{ ok: boolean; repaired: number; game?: string }>('openGame', p), 'Opening your game folder...');
+    if (!r) return false; // the real problem is already shown
+    if (!r.ok) { status("That folder doesn't have GTAIV.exe. Pick the folder that has it.", 'red'); return false; }
+    p = r.game || p;
     setGameState(p); gameRef.current = p;
     const l = Object.assign({}, look, { game: p }); saveLook(l);
     await refresh();
@@ -157,8 +159,9 @@ export default function App() {
   }, []);
   // first start: the game folder from last time (no look save loop)
   async function setGameInner(p: string, lk: Look) {
-    const r = await call<{ ok: boolean; repaired: number }>('openGame', p).catch(() => null);
+    const r = await call<{ ok: boolean; repaired: number; game?: string }>('openGame', p).catch(() => null);
     if (!r || !r.ok) return false;
+    p = r.game || p;
     setGameState(p); gameRef.current = p;
     if (lk.game !== p) { const l = Object.assign({}, lk, { game: p }); setLook(l); L.look.set(l); }
     await refresh();
