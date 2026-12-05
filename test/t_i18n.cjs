@@ -15,5 +15,7 @@ try {
   assert.strictEqual(tr('Ready to install 12 file(s). Check the list, then press Install.'), 'Готово к установке: 12 файл(ов). Проверьте список и нажмите «Установить».');
   assert.strictEqual(tr('Some mod name'), null);
   assert.strictEqual(tr('Установить'), null); // already translated: left alone (no loop)
+  // words that are the same in both languages must not count as a change (that froze the app)
+  for (const [k, v] of Object.entries({ Steam: 1, 'Nexus Mods': 1, '(Premium)': 1, '(Complete Edition)': 1 })) assert.strictEqual(tr(k), null, k);
   console.log('I18N TEST OK');
 } catch (e) { console.log('I18N TEST FAILED', e.message); process.exitCode = 1; }

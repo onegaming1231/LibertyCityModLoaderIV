@@ -131,12 +131,14 @@ export function tr(s: string): string | null {
   if (!dict) return null;
   const t = s.trim(); if (!t) return null;
   let r: string | undefined = dict[t];
-  if (r !== undefined) return s.replace(t, r);
+  // same text in both languages (like "Steam") counts as no change, or the page keeps changing it forever
+  if (r !== undefined) return r === t ? null : s.replace(t, r);
   const nums: string[] = [];
   const k = t.replace(/\d+(?:\.\d+)?/g, (m) => { nums.push(m); return '{n}'; });
   r = nums.length ? dict[k] : undefined;
   if (r === undefined) return null;
-  let i = 0; return s.replace(t, r.replace(/\{n\}/g, () => nums[i++] ?? ''));
+  let i = 0; const out = s.replace(t, r.replace(/\{n\}/g, () => nums[i++] ?? ''));
+  return out === s ? null : out;
 }
 
 function fix(n: Node) {
