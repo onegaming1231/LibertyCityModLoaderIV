@@ -43,6 +43,19 @@ const isCompleteEdition = () => { const v = gameVersion(); return !!(v && (v[0] 
 
 // ---------------------------------------------------------------- unpacking
 function find7z() { for (const b of [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.ProgramW6432]) if (b) { const p = path.join(b, '7-Zip', '7z.exe'); if (isFile(p)) return p; } return null; }
+// 7-Zip exit code 1 = only warnings (the files were still unpacked); for real failures, say why in plain words
+function run7z(z, file, dest) {
+  const r = cp.spawnSync(z, ['x', '-y', '-o' + dest, file], { windowsHide: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (r.status === 0 || (r.status === 1 && isDir(dest) && fs.readdirSync(dest).length)) return;
+  const out = (r.stdout || '') + (r.stderr || '') + (r.error ? r.error.message : ''), name = path.basename(file);
+  const er = new Error(
+    /can ?not open (the )?file as archive|is not archive/i.test(out) ? name + " isn't a real archive - the download probably failed. Download it again."
+      : /unexpected end|headers error|crc failed|data error/i.test(out) ? name + ' is broken or not fully downloaded. Download it again.'
+      : /wrong password|encrypted/i.test(out) ? name + ' has a password. Unpack it yourself first, then choose the folder in Install.'
+      : /not enough space|disk full/i.test(out) ? 'Not enough free disk space to unpack ' + name + '. Free some space and try again.'
+      : "7-Zip couldn't unpack " + name + ': ' + (out.split(/\r?\n/).filter(l => /error|cannot|can not/i.test(l)).slice(-2).join(' ').trim() || 'error ' + r.status));
+  er.friendly = true; throw er;
+}
 function findUnRar() { for (const b of [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.ProgramW6432]) if (b) { const p = path.join(b, 'WinRAR', 'UnRAR.exe'); if (isFile(p)) return p; } return null; }
 function copyDir(src, dst) {
   fs.mkdirSync(dst, { recursive: true });
@@ -58,10 +71,10 @@ function expandMod(p) {
   if (isDir(p)) copyDir(p, tmp);
   else if (e === '.zip' || e === '.oiv') {
     try { F.zip.extract(p, tmp); }
-    catch (er) { const z = find7z(); if (!z) throw er; cp.execFileSync(z, ['x', '-y', '-o' + tmp, p], { windowsHide: true, stdio: 'ignore' }); }
+    catch (er) { const z = find7z(); if (!z) throw er; run7z(z, p, tmp); }
   } else {
     const z = find7z();
-    if (z) cp.execFileSync(z, ['x', '-y', '-o' + tmp, p], { windowsHide: true, stdio: 'ignore' });
+    if (z) run7z(z, p, tmp);
     else if (e === '.rar' && findUnRar()) cp.execFileSync(findUnRar(), ['x', '-y', p, tmp + path.sep], { windowsHide: true, stdio: 'ignore' });
     else { const er = new Error("Can't open " + e + ' files. Install 7-Zip (free) or extract the mod first and choose the folder.'); er.friendly = true; er.need7z = true; throw er; }
   }
@@ -73,8 +86,8 @@ function expandMod(p) {
       const d = path.join(path.dirname(a), stemOf(a));
       const dest = exists(d) ? d + ' (unpacked)' : d;
       try {
-        if (/\.zip$/i.test(a)) { try { F.zip.extract(a, dest); } catch (er) { const z = find7z(); if (!z) throw er; cp.execFileSync(z, ['x', '-y', '-o' + dest, a], { windowsHide: true, stdio: 'ignore' }); } }
-        else { const z = find7z(); if (z) cp.execFileSync(z, ['x', '-y', '-o' + dest, a], { windowsHide: true, stdio: 'ignore' }); else if (/\.rar$/i.test(a) && findUnRar()) cp.execFileSync(findUnRar(), ['x', '-y', a, dest + path.sep], { windowsHide: true, stdio: 'ignore' }); else continue; }
+        if (/\.zip$/i.test(a)) { try { F.zip.extract(a, dest); } catch (er) { const z = find7z(); if (!z) throw er; run7z(z, a, dest); } }
+        else { const z = find7z(); if (z) run7z(z, a, dest); else if (/\.rar$/i.test(a) && findUnRar()) cp.execFileSync(findUnRar(), ['x', '-y', a, dest + path.sep], { windowsHide: true, stdio: 'ignore' }); else continue; }
         fs.rmSync(a, { force: true });
       } catch (er) { /* left as it is - shown in the list */ }
     }
@@ -83,7 +96,7 @@ function expandMod(p) {
   for (const o of walkFiles(tmp).filter(f => /\.oiv$/i.test(f))) {
     const d = path.join(path.dirname(o), stemOf(o) + '__oiv');
     try { F.zip.extract(o, d); fs.rmSync(o, { force: true }); }
-    catch (er) { const z = find7z(); if (z) { try { cp.execFileSync(z, ['x', '-y', '-o' + d, o], { windowsHide: true, stdio: 'ignore' }); fs.rmSync(o, { force: true }); } catch (e2) { /* left as is */ } } }
+    catch (er) { const z = find7z(); if (z) { try { run7z(z, o, d); fs.rmSync(o, { force: true }); } catch (e2) { /* left as is */ } } }
   }
   return tmp;
 }
@@ -940,7 +953,7 @@ async function saveThumbFromUrl(name, url) {
   if (png) { const p = thumbPath(name); mkParent(p); fs.writeFileSync(p, Buffer.from(png)); }
 }
 
-module.exports = {
+module.exports = { run7z,
   DOC_EXT, DATA_EXT, IMG_EXT, WRAPPERS, NEXUS_GAME, gameVersion, verText, isCompleteEdition, find7z, findUnRar, expandMod, isDoc, buildPlan, splitLinesFile, isDataLine,
   modChecks, loadMod, chooseRowFolder, nexusFromName, installPlan, uninstallMod, disableMod, enableMod, setModsState, moveModOrder, renameMod,
   thumbPath, saveThumb, saveThumbFromUrl, resetIndexes, stemName, gameFileIndex, saveLearned, findArchivePath,
