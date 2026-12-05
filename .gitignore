@@ -3,3 +3,15 @@ build/
 dist/
 out/
 electron/engine/oauth-secret.cjs
+# made by the tests
+test/coachmod/
+test/emptymod/
+test/game/
+test/game2/
+test/game_root/
+test/game_sniff/
+test/mods_root/
+test/nestedmod/
+test/oivmod/
+test/sniffmod/
+test/txtmod/
