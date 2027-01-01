@@ -4,5 +4,5 @@
 <path d="M0 30 Q 150 10 300 30 T 600 30 T 900 30 T 1200 30" fill="none" stroke="#E8A33D" stroke-width="2" stroke-opacity=".7">
 <animate attributeName="d" dur="6s" repeatCount="indefinite" values="M0 30 Q 150 10 300 30 T 600 30 T 900 30 T 1200 30;M0 30 Q 150 50 300 30 T 600 30 T 900 30 T 1200 30;M0 30 Q 150 10 300 30 T 600 30 T 900 30 T 1200 30"/></path>
 <text class="f" x="600" y="82" text-anchor="middle">WELCOME TO LIBERTY CITY</text>
-<text class="g" x="600" y="108" text-anchor="middle">MADE BY FEEN AKA ANNAENXO</text>
+<text class="g" x="600" y="108" text-anchor="middle">MADE BY ANNA ENXO</text>
 </svg>

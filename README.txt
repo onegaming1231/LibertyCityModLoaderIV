@@ -19,10 +19,11 @@ WHAT IT DOES
   - Install: drop a .zip .rar .7z .oiv or a folder. The app shows where
     every file goes, then puts it in the right place.
   - Data files (gta.dat, handling.dat, vehicles.ide, carcols, cargrp...)
-    get the new lines added for you. Nothing to edit by hand.
+    are added for you. Two mods change the same one? Both are combined.
+  - Weapon sounds (.ivaud) go into a modded copy of the sound archive.
   - Texture mixing: two mods change the same texture file (like two HUD
     mods)? The app mixes them picture by picture, so you get both.
-  - My Mods: tick = on/off, drag = order (the lower mod wins), updates,
+  - My Mods: tick = on/off, drag = order (the lower mod wins), pictures, updates,
     share your list, find mods you installed by hand, clean up.
   - Something wrong in the game? Play Without Mods, or Find the Broken Mod.
   - Archives: look inside .img and .rpf files, take files out, replace
@@ -35,6 +36,7 @@ WHAT IT DOES
 NOT DONE FOR YOU
   - Graphics mods (ENB, ReShade, RTX Remix): install those by hand.
   - Mods with their own setup program (.exe): run them yourself.
+  - IV-SDK .NET scripts: they only work on old game versions.
 
 THANKS
   SparkIV by Aru and ahmed605 (texture and model code, GPL v3), Fusion Fix by

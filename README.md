@@ -6,10 +6,9 @@
 
 <br>
 
-<a href="https://github.com/onegaming1231/LibertyCityModLoaderIV/releases"><img src="https://img.shields.io/badge/version-1.0%20Update%201-E8A33D?style=for-the-badge" alt="Version 1.0 Update 1"></a>
+<a href="https://github.com/onegaming1231/LibertyCityModLoaderIV/releases"><img src="https://img.shields.io/badge/version-1.0%20Update%203-E8A33D?style=for-the-badge" alt="Version 1.0 Update 3"></a>
 <img src="https://img.shields.io/badge/GTA%20IV-Complete%20Edition-6CA4D8?style=for-the-badge" alt="GTA IV Complete Edition">
 <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10 and 11">
-<img src="https://img.shields.io/badge/VirusTotal-0%20%2F%2064-2ea44f?style=for-the-badge&logo=virustotal&logoColor=white" alt="VirusTotal 0 of 64">
 <img src="https://img.shields.io/badge/license-GPL--3.0-8A8F98?style=for-the-badge" alt="GPL 3.0">
 
 <br><br>
@@ -32,7 +31,9 @@ Your original game files are **never changed**.
 
 <br>
 
-<img src="docs/whats-new.svg" alt="What's new in Update 1" width="100%">
+<img src="docs/whats-new.svg" alt="What's new in Update 3" width="100%">
+
+**[See every change](CHANGELOG.md)**
 
 <br>
 
@@ -44,10 +45,11 @@ Your original game files are **never changed**.
 
 ### 📦 Install in one click
 Drop a **.zip .rar .7z .oiv** or a folder. The app shows where every file goes, then puts it there.
-- **New:** smart file reader - looks inside files to find where they go, even with no folders
+- Smart file reader - looks inside files to find where they go, even with no folders
 - Opens `.oiv` packages of every version and zips inside zips
 - Settings files (`.txt` `.ini` `.cfg`) for scripts and plugins go with them
-- Models and textures are packed for you
+- Models, textures and **weapon sounds** are packed for you
+- Press **Change** to put any file somewhere else
 - `gta.dat`, car lines and trainer lists are added for you
 - Warns you about missing tools before you install
 
@@ -60,7 +62,9 @@ Drop a **.zip .rar .7z .oiv** or a folder. The app shows where every file goes, 
 Every mod in one list.
 - **Tick** = on, **untick** = off. Nothing is deleted
 - The mod **lower** in the list wins
-- Update checks from Nexus (log in with your Nexus account - no API key), share your list, find mods you installed by hand
+- Clean names and pictures from each mod's own page
+- **Update** button on every mod with a Nexus page (log in with your Nexus account - no API key)
+- Share your list, find mods you installed by hand
 
 <img src="docs/screens/my-mods.jpg" alt="My Mods">
 
@@ -106,6 +110,8 @@ Look inside `.img` and `.rpf` files. Take files out, replace them or add new one
 - Fusion Fix settings in one place
 - Links to essential tools (ScriptHookDotNet, DLSS-IV...)
 - Built-in mod sites browser + Nexus **Mod Manager Download**
+- **Restore Original Files** - starts the Steam file check
+- English and Russian
 - Your own background and a music player 🎵
 
 <img src="docs/screens/settings.jpg" alt="Settings">
@@ -185,6 +191,8 @@ Turn them with the mouse, change the car paint, save a picture. Works in Game Ar
 - Graphics mods (**ENB, ReShade, RTX Remix**) - install those by hand
 - Mods with their own setup program (`.exe`) - run them yourself
 - Steps a readme asks you to type by hand (like changing a number in handling.dat) - the app shows you those lines
+- **IV-SDK .NET** scripts - they only work on old game versions (1.0.7.0 / 1.0.8.0)
+- Save games - copy them by hand
 - Made and tested for the Complete Edition **1.2.0.59** only
 
 </details>
@@ -193,7 +201,7 @@ Turn them with the mouse, change the car paint, save a picture. Works in Game Ar
 <summary><b>🛡️ Is it safe?</b></summary>
 <br>
 
-Yes. Scanned on VirusTotal: **0 / 64**. The `.exe` and `.dll` files are the official [Electron](https://www.electronjs.org/) files - only the name, icon, version info and Electron security settings (fuses) are changed. All the app's code is in this repository. Your original game files are never changed.
+Yes. Update 1 was scanned on VirusTotal: **0 / 64**. The `.exe` and `.dll` files are the official [Electron](https://www.electronjs.org/) files - only the name, icon, version info and Electron security settings (fuses) are changed. All the app's code is in this repository. Your original game files are never changed.
 
 </details>
 
@@ -210,7 +218,7 @@ The app is [Electron](https://www.electronjs.org/) + a React window + an engine 
 5. Make the app folder from the official Electron zip (`electron-v44.5.1-win32-x64.zip` from [Electron releases](https://github.com/electron/electron/releases)):<br>
    `node scripts/package.cjs electron-v44.5.1-win32-x64.zip out\LibertyCityModLoaderIV win`
 
-Tests: `test/fixture.cjs` makes a fake GTA IV folder, `test/e2e.cjs` clicks through the app.
+Tests: `test/t_*.cjs`. `test/fixture.cjs` makes a fake GTA IV folder, `test/e2e.cjs` clicks through the app.
 
 </details>
 
@@ -242,5 +250,5 @@ GPL v3 - see [LICENSE-GPL3.txt](LICENSE-GPL3.txt). Free and open source.
 <br>
 
 <div align="center">
-<img src="docs/footer.svg" alt="Welcome to Liberty City - made by Feen aka AnnaEnxo" width="100%">
+<img src="docs/footer.svg" alt="Welcome to Liberty City - made by Anna Enxo" width="100%">
 </div>
