@@ -15,3 +15,5 @@ test/nestedmod/
 test/oivmod/
 test/sniffmod/
 test/txtmod/
+# other people's mod, only for testing
+test/files/

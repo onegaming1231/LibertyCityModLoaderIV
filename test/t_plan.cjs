@@ -11,7 +11,7 @@ w("Liberty's Legacy\\Lists\\addon_vehicle_models.txt",'');
 C.setGame(G);
 // a mod folder like the user's Coach mod
 const M=path.join(__dirname,'coachmod'); fs.rmSync(M,{recursive:true,force:true}); fs.mkdirSync(M);
-for (const f of ['coach.wft','coach.wtd','data.txt']) fs.copyFileSync('/mnt/user-data/uploads/'+f, path.join(M,f));
+for (const f of ['coach.wft','coach.wtd','data.txt']) fs.copyFileSync(path.join(__dirname, 'files', f), path.join(M,f));
 fs.mkdirSync(path.join(M,'scripts')); fs.writeFileSync(path.join(M,'scripts','CoachDriver.net.dll'),'MZ fake'); fs.writeFileSync(path.join(M,'scripts','CoachDriver.ini'),'[a]\nx=1\n');
 fs.writeFileSync(path.join(M,'readme.txt'),'Requires ScriptHookDotNet.\n'); 
 (async()=>{

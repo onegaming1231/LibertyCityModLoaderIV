@@ -38,7 +38,7 @@ module.exports = function make(G, M) {
   w("Liberty's Legacy\\Lists\\addon_vehicle_models.txt", ''); w('ScriptHookDotNet.asi', 'x');
   w('GTAIV.log', 'log'); w('enbseries.ini', '[x]');
   // mods to install
-  for (const f of ['coach.wft', 'coach.wtd', 'data.txt']) mw('Coach Bus\\' + f, fs.readFileSync('/mnt/user-data/uploads/' + f));
+  for (const f of ['coach.wft', 'coach.wtd', 'data.txt']) mw('Coach Bus\\' + f, fs.readFileSync(path.join(__dirname, 'files', f)));
   mw('Coach Bus\\readme.txt', 'Coach bus for GTA IV.\n');
   F.zip.write(path.join(M, 'Neon HUD.zip'), [{ name: 'Neon HUD/update/pc/textures/hud.wtd', data: Pic(['radar', 'weapon', 'font'], 64, [0xF81F, 0x07E0, 0xF800]) }, { name: 'Neon HUD/readme.txt', data: Buffer.from('Neon radar') }]);
   F.zip.write(path.join(M, 'Gold Weapons HUD.zip'), [{ name: 'pc/textures/hud.wtd', data: Pic(['radar', 'weapon', 'font'], 64, [0x001F, 0xFEA0, 0xF800]) }]);
