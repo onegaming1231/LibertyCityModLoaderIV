@@ -235,4 +235,10 @@ export const RU_MORE: Record<string, string> = {
   "{n} ready": "готово: {n}",
   "{n} need you": "нужны вы: {n}",
   "{n} not needed": "не нужно: {n}",
+  "Update": "Обновить",
+  "Look for a newer version": "Проверить новую версию",
+  "Version {s} is out": "Вышла версия {s}",
+  "'{s}' is up to date.": "«{s}»: последняя версия.",
+  "File name": "Имя файла",
+  "Picture...": "Картинка...",
 };

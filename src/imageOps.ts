@@ -10,14 +10,14 @@ export function loadImage(bytes: Uint8Array): Promise<HTMLImageElement> {
 }
 const b64 = (s: string) => s.substring(s.indexOf(',') + 1);
 function b64ToBytes(s: string) { const bin = atob(s); const out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; }
-// 192 x 108 picture for My Mods (cropped to fill)
+// 640 x 360 picture for My Mods (cropped to fill)
 export async function thumb(bytes: Uint8Array): Promise<Uint8Array> {
   const img = await loadImage(bytes);
-  const w = 192, h = 108, c = document.createElement('canvas'); c.width = w; c.height = h;
+  const w = 640, h = 360, c = document.createElement('canvas'); c.width = w; c.height = h;
   const g = c.getContext('2d')!; g.imageSmoothingQuality = 'high';
   const sc = Math.max(w / img.width, h / img.height), dw = img.width * sc, dh = img.height * sc;
   g.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
-  return b64ToBytes(b64(c.toDataURL('image/png')));
+  return b64ToBytes(b64(c.toDataURL('image/jpeg', 0.85)));   // small: every picture is sent with the list
 }
 // B G R A pixels -> canvas
 export function bgraToCanvas(bgra: Uint8Array, w: number, h: number): HTMLCanvasElement {

@@ -789,11 +789,39 @@ function findNexusSources(mods, extraDirs) {
   }
   return changed;
 }
-async function checkUpdates(downloadsDir) {
+const isFusionFix = (m) => (m.Files || []).some(f => /^plugins\\GTAIV\.EFLC\.FusionFix\.asi$/i.test(f));
+// the real name and main picture from each mod's own page, one time per mod
+async function modInfo(downloadsDir) {
+  const all = C.loadDb(); let changed = findNexusSources(all, downloadsDir ? [downloadsDir] : []);   // mods whose download is still there
+  if (changed) C.saveDb(all);
+  for (const { Name } of C.loadDb()) {
+    const now = C.loadDb().find(x => x.Name === Name); if (!now || now.InfoAt) continue;
+    const isFF = isFusionFix(now);
+    const nx = C.modSource(now) ? null : P.nexusFromName(Name), src = C.modSource(now) || (nx && nx.Source);
+    let title = '', picture = '';
+    try {
+      if (isFF) { title = 'Fusion Fix'; picture = 'https://opengraph.githubassets.com/1/ThirteenAG/GTAIV.EFLC.FusionFix'; }
+      else if (src && src.NexusId) {
+        if (!(await loadTokens())) continue;
+        const info = await nexus('games/' + P.NEXUS_GAME + '/mods/' + src.NexusId + '.json');
+        title = String(info.name || ''); picture = String(info.picture_url || '');
+      } else continue;
+      if (picture) await P.saveThumbFromUrl(Name, picture);
+    } catch (e) { C.appendLog('errors.log', 'picture of ' + Name + ': ' + e.message); continue; }   // no internet: tried again next time
+    const mods = C.loadDb(), m = mods.find(x => x.Name === Name); if (!m) continue;   // read again: the list may have changed while waiting
+    if (title && !m.Title) m.Title = title.replace(/(^|\s)(\p{Ll})/gu, (a, sp, ch) => sp + ch.toUpperCase());
+    if (src && !isFF) m.Source = Object.assign({ InstalledAt: Math.floor(Date.parse(String(m.Date).replace(' ', 'T')) / 1000) || 0, Update: '' }, src, picture ? { Picture: picture } : {});
+    m.InfoAt = Date.now(); C.saveDb(mods); changed = true;
+  }
+  return changed;
+}
+// your own picture for a mod that has no page to take it from
+async function setPicture(name, file) { await P.saveThumb(name, file); return true; }
+async function checkUpdates(downloadsDir, only) {
   if (!(await loadTokens())) return { needLogin: true };
   const mods = C.loadDb();
   const changed = findNexusSources(mods, downloadsDir ? [downloadsDir] : []);
-  const nx = mods.filter(m => C.modSource(m) && C.modSource(m).NexusId);
+  const nx = mods.filter(m => C.modSource(m) && C.modSource(m).NexusId && (!only || m.Name === only));
   if (!nx.length) { if (changed) C.saveDb(mods); return { none: true }; }
   const found = [];
   for (let i = 0; i < nx.length; i++) {
@@ -816,8 +844,11 @@ async function checkUpdates(downloadsDir) {
       if (!isFile(P.thumbPath(m.Name)) && src.Picture) { try { await P.saveThumbFromUrl(m.Name, src.Picture); } catch (e) { /* */ } }
     } catch (e) { /* */ }
   }
-  C.saveDb(mods);
-  if (!found.length) { status('All ' + nx.length + ' Nexus mod(s) are up to date.', 'green'); return { found: [] }; }
+  // only what was learned is saved: the list may have changed while Nexus was answering
+  const fresh = C.loadDb();
+  for (const m of fresh) { const o = mods.find(x => x.Name === m.Name && x.Date === m.Date); if (o && o.Source) m.Source = o.Source; }
+  C.saveDb(fresh);
+  if (!found.length) { status(only ? "'" + (nx[0].Title || P.cleanTitle(only)) + "' is up to date." : 'All ' + nx.length + ' Nexus mod(s) are up to date.', 'green'); return { found: [] }; }
   status(found.length + ' update(s) available.', 'green');
   return { found: found.map(m => ({ name: m.Name, from: C.modSource(m).Version || '?', to: C.modSource(m).Update })) };
 }
@@ -936,7 +967,7 @@ function myMods() {
     const s = C.modSource(m);
     let thumb = null; try { const tp = P.thumbPath(m.Name); if (isFile(tp)) thumb = 'data:image/png;base64,' + fs.readFileSync(tp).toString('base64'); } catch (e) { /* */ }
     return {
-      name: m.Name, order: i, on: C.isOn(m), date: m.Date || '', files: (m.Files || []).length + C.modArchives(m).length, replaced: repl, missing: miss,
+      name: m.Name, title: m.Title || (isFusionFix(m) ? 'Fusion Fix' : P.cleanTitle(m.Name)), fusionFix: isFusionFix(m), fileName: m.FileName || m.Name, order: i, on: C.isOn(m), date: m.Date || '', files: (m.Files || []).length + C.modArchives(m).length, replaced: repl, missing: miss,
       found: !!m.Found, version: s && s.Version ? String(s.Version) : (s && s.NexusId ? 'Nexus' : ''), update: s && s.Update ? String(s.Update) : '',
       url: s ? String(s.Url || '') : '', nexusId: s ? String(s.NexusId || '') : '', archives: C.modArchives(m).length, thumb,
       fileList: [...(m.Files || []), ...C.modArchives(m).map(a => leaf(a.Archive) + ' > ' + String(a.Inner).replace(/^\?/, ''))],
@@ -949,5 +980,5 @@ module.exports = {
   findExternalMods, addFoundMods, clearFound, tidyFoundMods, findLeftovers, cleanLeftovers,
   listArchives, archiveFiles, findInGameArchives, takeOut, replacePlan, addFilesPlan, openModel, openTextures, texturePixels, replaceTexture, textureLevels, finishTextures, closeTextures,
   exportModList, importModList, loadSettings, saveSettings, nexusLogin, nexusLoginCancel, nexusLogout, nexusAccount, nxmToDownload, nexusPageToDownload, checkUpdates, updateDownload, download,
-  essentials, ffIniValue, setFFIniValue, bumpVehicleBudget, storage, clearDownloads, myMods,
+  modInfo, setPicture, essentials, ffIniValue, setFFIniValue, bumpVehicleBudget, storage, clearDownloads, myMods,
 };

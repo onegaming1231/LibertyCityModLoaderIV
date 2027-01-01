@@ -10,6 +10,7 @@ import { CleanUp } from '../modals/CleanUp';
 
 let foundCache: any[] | null = null;
 let foundHidden = false;
+let checkedOnce = false;
 
 export const MyMods: React.FC = () => {
   const { mods, game, run, refresh, status, ask, startDownload, updateQueue, nextUpdate } = useApp();
@@ -27,21 +28,34 @@ export const MyMods: React.FC = () => {
 
   const scanFound = async () => { try { const f = await call<any[]>('findExternalMods'); foundCache = f; setFound(f); } catch (e) { /* */ } };
   useEffect(() => { if (game && !foundCache) scanFound(); if (game) call('tsState').then(setTs).catch(() => {}); /* eslint-disable-next-line */ }, [game]);
+  // names and pictures from the mods' own pages, in the background
+  const modCount = mods.length;
+  useEffect(() => { if (game && modCount) call<boolean>('modInfo').then(async (c) => {
+    if (c) await refresh();
+    if (!checkedOnce) { checkedOnce = true; const r = await call('checkUpdates'); if (r.found) await refresh(); }   // so new versions show by themselves
+  }).catch(() => {}); /* eslint-disable-next-line */ }, [game, modCount]);
   useEffect(() => { if (game) call('tsState').then(setTs).catch(() => {}); }, [mods, game]);
 
-  const shown = useMemo(() => mods.filter((m) => (filter === 'all' || (filter === 'on' ? m.on : !m.on)) && m.name.toLowerCase().includes(q.toLowerCase())), [mods, q, filter]);
+  const shown = useMemo(() => mods.filter((m) => (filter === 'all' || (filter === 'on' ? m.on : !m.on)) && (m.title + ' ' + m.fileName).toLowerCase().includes(q.toLowerCase())), [mods, q, filter]);
 
   async function toggle(m: ModRow) {
-    await run(() => call('setModOn', m.name, !m.on), (m.on ? 'Turning off ' : 'Turning on ') + m.name + '...');
+    await run(() => call('setModOn', m.name, !m.on), (m.on ? 'Turning off ' : 'Turning on ') + m.title + '...');
     await refresh();
   }
   async function dropTo(at: number) {
     const name = drag; setDrag(null); setDropAt(-1);
     if (!name) return;
-    await run(() => call('moveMod', name, at), "Putting '" + name + "' in its new place...");
+    await run(() => call('moveMod', name, at), "Putting '" + (mods.find((m) => m.name === name)?.title || name) + "' in its new place...");
     await refresh();
   }
   async function checkConflicts() { const r = await run(() => call<any[]>('conflictCheck'), 'Checking your mods...'); if (r) setConflicts(r); }
+  async function updateOne(m: ModRow) {
+    if (m.fusionFix) { await startDownload({ url: 'https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix/releases/latest/download/GTAIV.EFLC.FusionFix.zip', fileName: 'GTAIV.EFLC.FusionFix.zip', modName: m.name }); return; }
+    const r = await run(() => call('checkUpdates', m.name), 'Checking for updates...'); if (!r) return;
+    if (r.needLogin) { await ask('To check for updates, log in with your Nexus Mods account first (Settings > Nexus Mods account > Log In with Nexus Mods).', 'Updates', ['OK']); return; }
+    await refresh();
+    if (r.found && r.found.length) { updateQueue.current = [m.name]; await nextUpdate(); }
+  }
   async function updates() {
     const r = await run(() => call('checkUpdates'), 'Checking for updates...');
     if (!r) return;
@@ -49,7 +63,7 @@ export const MyMods: React.FC = () => {
     if (r.none) { await ask("None of your mods are linked to Nexus yet.\n\nMods you download through the app (or with Nexus' 'Mod Manager Download' button) are linked by themselves. Then they can be checked for updates.", 'Updates', ['OK']); return; }
     await refresh();
     if (!r.found.length) return;
-    const lines = r.found.map((f: any) => '- ' + f.name + ':  ' + f.from + '  ->  ' + f.to).join('\n');
+    const lines = r.found.map((f: any) => '- ' + (mods.find((m) => m.name === f.name)?.title || f.name) + ':  ' + f.from + '  ->  ' + f.to).join('\n');
     const a = await ask('Updates found:\n\n' + lines + '\n\nUpdate them now? Each one opens in Install. Check it and press Install.', 'Updates', ['Yes', 'No']);
     if (a === 'Yes') { updateQueue.current = r.found.map((f: any) => f.name); await nextUpdate(); }
   }
@@ -133,8 +147,8 @@ export const MyMods: React.FC = () => {
         </Card>
 
         <Card className="overflow-hidden">
-          <div className="grid grid-cols-[34px_34px_64px_minmax(200px,1fr)_92px_150px_70px_92px_130px_52px] items-center gap-2 px-4 py-2.5 border-b border-[#363a44] text-[12px] font-bold uppercase tracking-wider text-zinc-400 font-barlow-condensed">
-            <span /><span>On</span><span /><span>Mod</span><span>Status</span><span>Installed</span><span className="text-center">Files</span><span className="text-center">Replaced</span><span>Version</span><span />
+          <div className="grid grid-cols-[34px_34px_104px_minmax(160px,1fr)_70px_90px_50px_70px_110px_92px_36px] items-center gap-2 px-4 py-2.5 border-b border-[#363a44] text-[12px] font-bold uppercase tracking-wider text-zinc-400 font-barlow-condensed">
+            <span /><span>On</span><span /><span>Mod</span><span>Status</span><span>Installed</span><span className="text-center">Files</span><span className="text-center">Replaced</span><span>Version</span><span>Update</span><span />
           </div>
           {!game && <div className="px-5 py-10 text-center text-zinc-400 text-[14px]">Pick your GTA IV folder in Settings first.</div>}
           {game && mods.length === 0 && <div className="px-5 py-10 text-center text-zinc-400 text-[14px]">No mods here yet. Head to Get Mods, or press Find Other Mods.</div>}
@@ -145,24 +159,25 @@ export const MyMods: React.FC = () => {
               <div key={m.name}
                 onDragOver={(e) => { if (!drag) return; e.preventDefault(); const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setDropAt(idx + (e.clientY > r.top + r.height / 2 ? 1 : 0)); }}
                 onDrop={(e) => { if (drag) { e.preventDefault(); e.stopPropagation(); dropTo(dropAt); } }}
-                className={`relative grid grid-cols-[34px_34px_64px_minmax(200px,1fr)_92px_150px_70px_92px_130px_52px] items-center gap-2 px-4 py-2 border-b border-[#2a2d34] hover:bg-white/[0.03] ${drag === m.name ? 'opacity-40' : ''} ${m.on ? '' : 'opacity-75'}`}>
+                className={`relative grid grid-cols-[34px_34px_104px_minmax(160px,1fr)_70px_90px_50px_70px_110px_92px_36px] items-center gap-2 px-4 py-2 border-b border-[#2a2d34] hover:bg-white/[0.03] ${drag === m.name ? 'opacity-40' : ''} ${m.on ? '' : 'opacity-75'}`}>
                 {drag && dropAt === idx && <div className="absolute left-0 right-0 top-0 h-[3px] bg-[#6ca4d8]" />}
                 {drag && dropAt === idx + 1 && idx === mods.length - 1 && <div className="absolute left-0 right-0 bottom-0 h-[3px] bg-[#6ca4d8]" />}
                 <span draggable={!q && filter === 'all'} onDragStart={(e) => { setDrag(m.name); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', m.name); }} onDragEnd={() => { setDrag(null); setDropAt(-1); }}
                   className={`text-zinc-500 ${!q && filter === 'all' ? 'cursor-grab hover:text-zinc-200' : 'opacity-30'}`} title="Drag up or down"><GripVertical className="w-4 h-4" /></span>
                 <Tick on={m.on} onClick={() => toggle(m)} title={m.on ? 'Turn off' : 'Turn on'} />
-                <div className="w-14 h-8 rounded overflow-hidden bg-zinc-800 border border-zinc-700 flex items-center justify-center text-[13px] font-bold text-zinc-300">
-                  {m.thumb ? <img src={m.thumb} className="w-full h-full object-cover" /> : m.name.slice(0, 1).toUpperCase()}
+                <div className="w-24 h-[54px] rounded overflow-hidden bg-zinc-800 border border-zinc-700 flex items-center justify-center text-[13px] font-bold text-zinc-300">
+                  {m.thumb ? <img src={m.thumb} className="w-full h-full object-cover" /> : m.title.slice(0, 1).toUpperCase()}
                 </div>
                 <button onClick={() => setDetail(m)} className="text-left min-w-0">
-                  <div className="text-[14px] text-zinc-100 font-semibold truncate" title={m.name}>{m.name}</div>
+                  <div className="text-[14px] text-zinc-100 font-semibold truncate" title={m.fileName}>{m.title}</div>
                   {m.found && <div className="text-[11px] text-zinc-500">Found in your game folder</div>}
                 </button>
                 <span className={`text-[13px] font-semibold ${st.c}`}>{st.t}</span>
-                <span className="text-[12px] font-mono text-zinc-400 truncate">{m.date}</span>
+                <span className="text-[12px] font-mono text-zinc-400 truncate" title={m.date}>{m.date.slice(0, 10)}</span>
                 <span className="text-[13px] text-zinc-300 text-center">{m.files}</span>
                 <span className={`text-[13px] text-center ${m.replaced ? 'text-amber-300 font-semibold' : 'text-zinc-500'}`}>{m.replaced}</span>
                 <span className="text-[12px] truncate">{m.update ? <span className="text-emerald-300 font-semibold">{(m.version || '?') + ' > ' + m.update}</span> : <span className="text-zinc-400 font-mono">{m.version || '-'}</span>}</span>
+                <span>{(m.nexusId || m.fusionFix) && <Btn small kind={m.update ? 'green' : 'normal'} title={m.update ? 'Version ' + m.update + ' is out' : 'Look for a newer version'} onClick={() => updateOne(m)}>Update</Btn>}</span>
                 <button onClick={() => setDetail(m)} className="p-1.5 rounded text-zinc-400 hover:text-white hover:bg-zinc-800" title="Details"><Info className="w-4 h-4" /></button>
               </div>
             );

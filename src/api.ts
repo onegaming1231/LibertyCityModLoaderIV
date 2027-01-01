@@ -21,7 +21,7 @@ export const colorClass: Record<string, string> = {
 };
 
 export interface ModRow {
-  name: string; order: number; on: boolean; date: string; files: number; replaced: number; missing: number; found: boolean;
+  name: string; title: string; fusionFix: boolean; fileName: string; order: number; on: boolean; date: string; files: number; replaced: number; missing: number; found: boolean;
   version: string; update: string; url: string; nexusId: string; archives: number; thumb: string | null; fileList: string[];
 }
 export interface PlanRow { Source: string; Dest: string; Kind: string; Note: string }

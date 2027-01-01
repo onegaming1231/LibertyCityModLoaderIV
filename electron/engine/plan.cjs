@@ -629,6 +629,8 @@ function buildPlan(root, modName) {
       if ((rd === dir || rd.startsWith(dir + path.sep)) && (lc(stemOf(path.basename(r.Source))) === stem || (r.Note === 'Plugin' && !isProgram && !otherPlugin))) { r.Kind = 'SKIP'; r.Dest = ''; r.Note = 'Belongs to ' + path.basename(lo.Source) + ', which was left out'; }
     }
   }
+  // whatever clue chose the place: the game's own folders are never written to, update is
+  for (const r of rows) if (r.Dest && !r.Dest.includes('|') && C.ROOTS.includes(lc(r.Dest.split('\\')[0]))) r.Dest = 'update\\' + r.Dest;
   // two files for the same place (like a "For GTA IV" and a "For EFLC" copy): keep one
   const byDest = new Map();
   for (const r of rows) {
@@ -706,11 +708,19 @@ function modChecks(root, plan) {
 const NEXUS_GAME = 'gta4';
 // Nexus file names carry the mod number and version: "Name-1350-1-2-1727200000.zip" or "Name_1350_1_2026-09-24T20-48Z_X.zip"
 function nexusFromName(fileName) {
-  const st = stemOf(fileName);
+  const st = String(fileName).replace(/\.(zip|rar|7z|oiv)$/i, '');
   let m = /^(.+?)-(\d{1,6})-(\d+(?:-\d+)*)-(\d{9,11})$/.exec(st);
   if (!m) m = /^(.+?)_(\d{1,6})_(\d+(?:_\d+)*)_(\d{4}-\d\d-\d\dT[\d-]+Z)(?:_\w+)?$/.exec(st);
+  // "Gta 4 Optimized 1883 Final 2026-12-02T16-58Z 3D4fPFzR": the mod number is the last one with 3+ digits before the date
+  if (!m) { m = /^(.+)[ _-]+(\d{3,6})[ _-]+(.+?)[ _-]+(\d{4}[ _-]\d\d[ _-]\d\dT\d\d[ _-]?\d\dZ)(?:[ _-]+\w+)?$/.exec(st); }
   if (!m) return null;
   return { Name: m[1].replace(/^[ \-_]+|[ \-_]+$/g, ''), Source: { Site: 'Nexus', NexusId: m[2], FileId: '', Version: m[3].replace(/[-_]/g, '.'), Uploaded: 0, Url: 'https://www.nexusmods.com/' + NEXUS_GAME + '/mods/' + m[2], Picture: '' } };
+}
+// the name people see: no site numbers, dates, version or dots, every word starts with a capital letter
+function cleanTitle(name) {
+  const nx = nexusFromName(name);
+  const t = (nx ? nx.Name : String(name)).replace(/_/g, ' ').replace(/[.-](?!\d)|(?<!\d)[.-]/g, ' ').replace(/\s+v?\d+(\.\d+)+\s*$/i, '').replace(/\s+/g, ' ').trim();
+  return (t || String(name)).replace(/(^|\s)(\p{Ll})/gu, (a, sp, ch) => sp + ch.toUpperCase());
 }
 function loadMod(p) {
   resetIndexes();
@@ -778,11 +788,11 @@ async function installPlan(plan, opts) {
   let mods = C.loadDb();
   const mod = C.cleanName(plan.modName);
   if (!mod) { status('Give the mod a name first.', 'red'); return { ok: false }; }
-  let source = plan.source || null;
+  let source = plan.source || null, title = '', place = -1;
   if (mods.some(m => m.Name === mod)) {
     const r = opts.replace ? 'Yes' : await E.host.ask("'" + mod + "' is already in My Mods. Replace it with this one?", 'Liberty City Mod Loader IV', ['Yes', 'No']);
     if (r !== 'Yes') return { ok: false };
-    const oldSrc = C.modSource(mods.find(m => m.Name === mod));
+    const old = mods.find(m => m.Name === mod), oldSrc = C.modSource(old); title = old.Title || ''; place = mods.indexOf(old);   // an update keeps its name and its place in the list
     if (!source && oldSrc) source = oldSrc;
     uninstallMod(mod, true);
     mods = C.loadDb();
@@ -852,14 +862,16 @@ async function installPlan(plan, opts) {
   }
   const now = new Date(); const pad = (x) => String(x).padStart(2, '0');
   const entry = { Name: mod, Date: now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()) + ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes()), Files: files, Backups: [], Enabled: true, Archives: archives, Library: true };
+  if (title) entry.Title = title;
+  if (plan.file) entry.FileName = path.basename(plan.file);
   if (source) entry.Source = Object.assign({}, source, { InstalledAt: Math.floor(Date.now() / 1000), Update: '' });
   // its picture for My Mods: the first preview picture in the mod, or its Nexus picture
   try {
     const pic = rows.find(r => r.Kind === 'PREVIEW' && isFile(r.Source));
-    if (pic) await saveThumb(mod, pic.Source);
-    else if (source && source.Picture) await saveThumbFromUrl(mod, source.Picture);
+    if (source && source.Picture) await saveThumbFromUrl(mod, source.Picture);
+    else if (pic) await saveThumb(mod, pic.Source);
   } catch (e) { /* */ }
-  mods = [...mods, entry];
+  mods.splice(place < 0 ? mods.length : place, 0, entry);
   C.saveDb(mods);
   status("Putting '" + mod + "' in the game...", 'dim');
   C.syncFiles(files, mods);
@@ -946,25 +958,11 @@ function moveModOrder(name, to) {
   if (C.isOn(m)) { status("Putting '" + name + "' in its new place...", 'dim'); C.syncFiles(m.Files || [], mods); if (C.touchesArchive(m)) C.rebuildArchives(); }
   status("'" + name + "' moved. Lower in the list wins when two mods change the same file.", 'green');
 }
-function renameMod(oldName, newName) {
-  newName = C.cleanName(newName);
-  const mods = C.loadDb(); const m = mods.find(x => x.Name === oldName);
-  if (!m || !newName || newName === oldName) return false;
-  if (mods.some(x => eqI(x.Name, newName))) { const e = new Error('You already have a mod called ' + newName + '.'); e.friendly = true; throw e; }
-  // files stay where they are in the game; only the library folder and the list change
-  const was = C.isOn(m);
-  if (was) { m.Enabled = false; C.saveDb(mods); C.syncFiles(m.Files || [], mods); }
-  const a = J(C.dataDir(), 'library', oldName), b = J(C.dataDir(), 'library', newName);
-  if (isDir(a)) fs.renameSync(a, b);
-  const sa = J(C.dataDir(), 'archives', oldName), sb = J(C.dataDir(), 'archives', newName);
-  if (isDir(sa)) fs.renameSync(sa, sb);
-  for (const it of C.modArchives(m)) it.Store = String(it.Store).replace(new RegExp('^archives\\\\' + oldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), 'archives\\' + newName);
-  try { if (isFile(thumbPath(oldName))) fs.renameSync(thumbPath(oldName), thumbPath(newName)); } catch (e) { /* */ }
-  m.Name = newName;
-  if (was) m.Enabled = true;
-  C.saveDb(mods);
-  if (was) C.syncFiles(m.Files || [], mods);
-  return true;
+// only the shown name changes: the mod's folders and files keep theirs
+function renameMod(name, title) {
+  const mods = C.loadDb(), m = mods.find(x => x.Name === name), t = String(title || '').replace(/\s+/g, ' ').trim();
+  if (!m || !t) return false;
+  m.Title = t; C.saveDb(mods); return true;
 }
 
 // ---------------------------------------------------------------- pictures for My Mods
@@ -976,13 +974,13 @@ async function saveThumb(name, src) {
 async function saveThumbFromUrl(name, url) {
   if (!url) return;
   const res = await fetch(url, { headers: { 'User-Agent': 'LibertyCityModLoaderIV/1.0' } });
-  if (!res.ok) return;
+  if (!res.ok) throw new Error('picture: ' + res.status);
   const png = await E.host.image('thumb', { bytes: Buffer.from(await res.arrayBuffer()) });
   if (png) { const p = thumbPath(name); mkParent(p); fs.writeFileSync(p, Buffer.from(png)); }
 }
 
 module.exports = { run7z,
   DOC_EXT, DATA_EXT, IMG_EXT, WRAPPERS, NEXUS_GAME, gameVersion, verText, isCompleteEdition, find7z, findUnRar, expandMod, isDoc, buildPlan, splitLinesFile, isDataLine,
-  modChecks, loadMod, chooseRowFolder, nexusFromName, installPlan, uninstallMod, disableMod, enableMod, setModsState, moveModOrder, renameMod,
+  modChecks, loadMod, chooseRowFolder, nexusFromName, cleanTitle, installPlan, uninstallMod, disableMod, enableMod, setModsState, moveModOrder, renameMod,
   thumbPath, saveThumb, saveThumbFromUrl, resetIndexes, stemName, gameFileIndex, saveLearned, findArchivePath,
 };

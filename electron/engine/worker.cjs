@@ -118,7 +118,8 @@ const API = {
   settings: () => { const s = X.loadSettings(); delete s.NexusLogin; return s; },
   saveSettings: (s) => { const cur = X.loadSettings(); const x = Object.assign({}, s); delete x.NexusLogin; delete x.NexusKey; delete x.NexusKeyV2; X.saveSettings(Object.assign(cur, x)); return true; },
   nexusLogin: X.nexusLogin, nexusLoginCancel: X.nexusLoginCancel, nexusLogout: X.nexusLogout, nexusAccount: X.nexusAccount, nxmToDownload: X.nxmToDownload, nexusPageToDownload: X.nexusPageToDownload,
-  checkUpdates: () => X.checkUpdates(downloadsFolder()), updateDownload: X.updateDownload, download: X.download,
+  modInfo: () => X.modInfo(downloadsFolder()), setPicture: X.setPicture,
+  checkUpdates: (only) => X.checkUpdates(downloadsFolder(), only), updateDownload: X.updateDownload, download: X.download,
   nexusFromName: (n) => P.nexusFromName(n),
   // essentials
   essentials: X.essentials, ffIniValue: X.ffIniValue, setFFIniValue: X.setFFIniValue, bumpVehicleBudget: X.bumpVehicleBudget,
