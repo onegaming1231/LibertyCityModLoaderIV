@@ -31,7 +31,7 @@ Your original game files are **never changed**.
 
 <br>
 
-<img src="docs/whats-new.svg" alt="What's new in Update 3" width="100%">
+<img src="docs/whats-new-update3.svg" alt="What's new in Update 3" width="100%">
 
 **[See every change](CHANGELOG.md)**
 
