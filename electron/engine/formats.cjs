@@ -51,15 +51,27 @@ function readAt(fd, pos, len) {
   return b;
 }
 
-// ---------------------------------------------------------------- RPF v2
-const BLOCK = 0x800, MAGIC_V2 = 0x32465052;
+// ---------------------------------------------------------------- RPF v2, and v3 (audio: same layout, but names are only stored as hashes)
+const BLOCK = 0x800, MAGIC_V2 = 0x32465052, MAGIC_V3 = 0x33465052;
+// sound banks we know by name; the rest show as #hash
+const AUDIO_NAMES = new Map(['resident', 'general', 'weapons', 'explosions', 'collisions', 'doors', 'horns', 'helicopter', 'train', 'rain', 'water', 'melee', 'extras'].map(n => [nameHash(n), n]));
+// "WEAPONS.ivaud" (as OpenIV saves it), "weapons" and "#803e392c" are the same file
+function audioHash(name) { const m = /^#([0-9a-f]{8})$/i.exec(name); return m ? parseInt(m[1], 16) : nameHash(name.replace(/\.ivaud$/i, '')); }
+const audioKey = (p) => '#' + audioHash(p.split('/').pop()).toString(16).padStart(8, '0');
+// do two paths inside an archive point at the same file?
+function samePath(v3, a, b) {
+  if (!v3) return a.toLowerCase() === b.toLowerCase();
+  const x = a.split('/'), y = b.split('/');
+  return x.length === y.length && x.every((s, i) => audioHash(s) === audioHash(y[i]));
+}
 function rpfLoad(file, key) {
   const fd = fs.openSync(file, 'r');
   try {
     const size = fs.fstatSync(fd).size;
     const h = readAt(fd, 0, 20);
     const magic = h.readInt32LE(0), tocSize = h.readInt32LE(4), count = h.readInt32LE(8), unknown = h.readInt32LE(12), enc = h.readInt32LE(16);
-    if (magic !== MAGIC_V2) throw err(magic === 0x33465052 ? "This archive type (version 3, used for audio) can't be edited." : "This isn't a GTA IV archive.");
+    const v3 = magic === MAGIC_V3;
+    if (magic !== MAGIC_V2 && !v3) throw err("This isn't a GTA IV archive.");
     if (count <= 0 || tocSize < count * 16 || tocSize > 64 * 1024 * 1024) throw err('The archive looks damaged.');
     let toc = readAt(fd, BLOCK, tocSize);
     if (enc !== 0) { if (!key) throw err("Couldn't find the archive key in GTAIV.exe."); toc = decrypt(toc, key); }
@@ -68,7 +80,7 @@ function rpfLoad(file, key) {
     for (let i = 0; i < count; i++) { A.push(toc.readInt32LE(i * 16)); B.push(toc.readInt32LE(i * 16 + 4)); C.push(toc.readInt32LE(i * 16 + 8)); D.push(toc.readUInt32LE(i * 16 + 12)); }
     if (C[0] >= 0) throw err("Couldn't read the archive (wrong key?).");
     const seen = new Array(count).fill(false);
-    const name = (off) => { if (off < 0 || off >= names.length) throw err('bad name'); let e = off; while (e < names.length && names[e] !== 0) e++; return names.toString('latin1', off, e); };
+    const name = (off) => { if (v3) return AUDIO_NAMES.get(off >>> 0) || '#' + (off >>> 0).toString(16).padStart(8, '0'); if (off < 0 || off >= names.length) throw err('bad name'); let e = off; while (e < names.length && names[e] !== 0) e++; return names.toString('latin1', off, e); };
     const make = (i) => {
       if (i < 0 || i >= count || seen[i]) throw err("Couldn't read the archive (wrong key?).");
       seen[i] = true;
@@ -86,9 +98,11 @@ function rpfLoad(file, key) {
       }
       return n;
     };
-    return { root: make(0), unknown };
+    return { root: make(0), unknown, v3, enc: enc !== 0, tocSize };
   } finally { fs.closeSync(fd); }
 }
+// how many entries, and is it an audio archive - without reading the whole table
+function rpfCount(file) { const fd = fs.openSync(file, 'r'); try { const h = readAt(fd, 0, 12); return { audio: h.readInt32LE(0) === MAGIC_V3, count: h.readInt32LE(8) }; } finally { fs.closeSync(fd); } }
 function rpfWalk(n, p, all) { for (const k of n.kids) { const q = p ? p + '/' + k.name : k.name; all.push([q, k]); if (k.dir) rpfWalk(k, q, all); } }
 function rpfList(file, key) {
   const { root } = rpfLoad(file, key); const all = []; rpfWalk(root, '', all);
@@ -101,17 +115,17 @@ function inflateTry(data, size) {
   throw err("Couldn't unpack this file.");
 }
 function rpfExtract(file, key, inner) {
-  const { root } = rpfLoad(file, key); const all = []; rpfWalk(root, '', all);
-  const want = inner.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').toLowerCase();
+  const { root, v3 } = rpfLoad(file, key); const all = []; rpfWalk(root, '', all);
+  const want = inner.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
   for (const [p, n] of all) {
-    if (n.dir || p.toLowerCase() !== want) continue;
+    if (n.dir || !samePath(v3, p, want)) continue;
     const fd = fs.openSync(file, 'r');
     try { const b = readAt(fd, n.offset, n.sizeInArchive); return (n.compressed && !n.resource) ? inflateTry(b, n.size) : b; } finally { fs.closeSync(fd); }
   }
   return null;
 }
 function cmpI(a, b) { a = a.toLowerCase(); b = b.toLowerCase(); return a < b ? -1 : a > b ? 1 : 0; }
-function rpfInsert(dir, n) { let i = 0; while (i < dir.kids.length && cmpI(dir.kids[i].name, n.name) < 0) i++; dir.kids.splice(i, 0, n); }
+function rpfInsert(dir, n, v3) { let i = 0; while (i < dir.kids.length && (v3 ? audioHash(dir.kids[i].name) - audioHash(n.name) : cmpI(dir.kids[i].name, n.name)) < 0) i++; dir.kids.splice(i, 0, n); }
 function rpfSetSource(n, src) {
   n.newSource = src;
   const len = fs.statSync(src).size;
@@ -122,7 +136,7 @@ function rpfSetSource(n, src) {
 }
 // inner: path inside with '/', or "?name" = that file name anywhere. Returns a short report.
 function rpfBuild(original, output, key, inner, sources) {
-  const { root, unknown } = rpfLoad(original, key);
+  const arc = rpfLoad(original, key), { root, v3 } = arc;
   const report = [];
   const part = /^[a-z0-9]+_(diff_|normal_|spec_)?\d{3}_/i;
   for (let i = 0; i < inner.length; i++) {
@@ -133,7 +147,7 @@ function rpfBuild(original, output, key, inner, sources) {
     let hit = null, hitPath = null;
     for (const [p, n] of all) {
       if (n.dir) continue;
-      if (byName ? n.name.toLowerCase() === file.toLowerCase() : p.toLowerCase() === want.toLowerCase()) { hit = n; hitPath = p; break; }
+      if (byName ? samePath(v3, n.name, file) : samePath(v3, p, want)) { hit = n; hitPath = p; break; }
     }
     if (hit) { rpfSetSource(hit, sources[i]); report.push('replaced ' + hitPath); continue; }
     let dir = root, where = '';
@@ -147,41 +161,44 @@ function rpfBuild(original, output, key, inner, sources) {
       }
     } else if (want.includes('/')) {
       for (const seg of want.substring(0, want.lastIndexOf('/')).split('/')) {
-        let next = dir.kids.find(k => k.dir && k.name.toLowerCase() === seg.toLowerCase());
-        if (!next) { next = { name: seg.toLowerCase(), dir: true, dirFlags: 0, kids: [] }; rpfInsert(dir, next); }
+        let next = dir.kids.find(k => k.dir && samePath(v3, k.name, seg));
+        if (!next) { next = { name: seg.toLowerCase(), dir: true, dirFlags: 0, kids: [] }; rpfInsert(dir, next, v3); }
         dir = next; where = where ? where + '/' + next.name : next.name;
       }
     }
     const nn = { name: file.toLowerCase(), dir: false, kids: [] };
-    rpfSetSource(nn, sources[i]); rpfInsert(dir, nn);
+    rpfSetSource(nn, sources[i]); rpfInsert(dir, nn, v3);
     report.push('added ' + (where ? where + '/' + nn.name : nn.name));
   }
-  rpfWrite(original, output, root, unknown);
+  rpfWrite(original, output, arc, key);
   return report.join('\n') + '\n';
 }
 const align = (v, a = BLOCK) => Math.ceil(v / a) * a;
-function rpfWrite(original, output, root, unknown) {
+function rpfWrite(original, output, arc, key) {
+  const { root, unknown, v3 } = arc;
   const list = [root];
   for (let i = 0; i < list.length; i++) { const n = list[i]; if (n.dir) { n.outIndex = list.length; list.push(...n.kids); } }
   const nameBufs = []; let nl = 0;
-  for (const n of list) { n.nameOff = nl; const b = Buffer.from(n.name + '\0', 'latin1'); nameBufs.push(b); nl += b.length; }
+  for (const n of list) { if (v3) { n.nameOff = audioHash(n.name); continue; } n.nameOff = nl; const b = Buffer.from(n.name + '\0', 'latin1'); nameBufs.push(b); nl += b.length; }
   const names = Buffer.concat(nameBufs);
-  const tocSize = list.length * 16 + names.length;
+  // audio archives keep their table as big, and locked, as it was (like Fusion Fix writes them)
+  const tocSize = v3 ? align(Math.max(arc.tocSize, list.length * 16), 16) : list.length * 16 + names.length;
   let pos = align(BLOCK + tocSize);
   for (const n of list) { if (n.dir) continue; n.outOffset = pos; pos += align(Math.max(1, n.sizeInArchive)); if (pos > 0x7fffffff) throw err('The modded archive would be too big.'); }
   fs.mkdirSync(path.dirname(output), { recursive: true });
   const tmp = output + '.building';
   const src = fs.openSync(original, 'r'), o = fs.openSync(tmp, 'w');
   try {
-    const h = Buffer.alloc(20); h.writeInt32LE(MAGIC_V2, 0); h.writeInt32LE(tocSize, 4); h.writeInt32LE(list.length, 8); h.writeInt32LE(unknown, 12); h.writeInt32LE(0, 16);
+    const h = Buffer.alloc(20); h.writeInt32LE(v3 ? MAGIC_V3 : MAGIC_V2, 0); h.writeInt32LE(tocSize, 4); h.writeInt32LE(list.length, 8); h.writeInt32LE(unknown, 12); h.writeInt32LE(v3 && arc.enc ? -1 : 0, 16);
     fs.writeSync(o, h, 0, 20, 0);
-    const toc = Buffer.alloc(list.length * 16);
+    let toc = Buffer.alloc(v3 ? tocSize : list.length * 16);
     list.forEach((n, i) => {
-      const at = i * 16; toc.writeInt32LE(n.nameOff, at);
+      const at = i * 16; toc.writeUInt32LE(n.nameOff, at);
       if (n.dir) { toc.writeInt32LE(n.dirFlags | 0, at + 4); toc.writeUInt32LE((n.outIndex | 0x80000000) >>> 0, at + 8); toc.writeInt32LE(n.kids.length, at + 12); }
       else if (n.resource) { toc.writeInt32LE(n.size, at + 4); toc.writeInt32LE(n.outOffset | (n.resType & 0xFF), at + 8); toc.writeUInt32LE(n.rscFlags >>> 0, at + 12); }
       else { toc.writeInt32LE(n.size, at + 4); toc.writeInt32LE(n.outOffset, at + 8); toc.writeUInt32LE((n.sizeInArchive | (n.compressed ? 0x40000000 : 0)) >>> 0, at + 12); }
     });
+    if (v3 && arc.enc) toc = encrypt(toc, key);
     fs.writeSync(o, toc, 0, toc.length, BLOCK); fs.writeSync(o, names, 0, names.length, BLOCK + toc.length);
     const buf = Buffer.alloc(1 << 16);
     for (const n of list) {
@@ -652,7 +669,7 @@ function crcFallback(buf) {
 
 module.exports = {
   keyState, findKey, decrypt, encrypt,
-  rpf: { load: rpfLoad, list: rpfList, extract: rpfExtract, build: rpfBuild },
+  rpf: { load: rpfLoad, list: rpfList, extract: rpfExtract, build: rpfBuild, audioKey, entries: rpfCount },
   img: { read: imgRead, list: imgList, extract: imgExtract, readAll: imgReadAll, write: imgWrite, pack: imgPack, repair: imgRepair },
   Wtd, DXT1, DXT3, DXT5, ARGB, L8, levelSize, formatName, decode, encode,
   zip: { entries: zipEntries, extract: extractZip, write: writeZip },

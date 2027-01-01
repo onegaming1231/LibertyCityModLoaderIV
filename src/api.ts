@@ -12,6 +12,8 @@ export async function call<T = any>(fn: string, ...args: any[]): Promise<T> {
 // a local file as a URL the window can show (background videos, pictures, music)
 export const fileUrl = (p: string) => 'lcml://local/' + encodeURIComponent(p);
 export const baseName = (p: string) => p.split(/[\\/]/).pop() || p;
+// where the game reads a mod's file: the app keeps update\<mod>\pc\... per mod and puts it at update\pc\...
+export const realPlace = (d: string) => d.replace(/^update\\(?!(?:pc|common|tlad|tbogt|movies)\\)[^\\]+\\((?:pc|common|tlad|tbogt|movies)\\.+)$/i, (all, rest) => (/\.img$/i.test(all) ? all : 'update\\' + rest));
 
 export type Color = 'dim' | 'green' | 'amber' | 'red' | 'text';
 export const colorClass: Record<string, string> = {

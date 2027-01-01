@@ -34,8 +34,8 @@ export const PageTitle: React.FC<{ icon: React.ReactNode; title: string; sub: st
 
 export const Modal: React.FC<{ title: string; sub?: string; icon?: React.ReactNode; onClose: () => void; width?: string; footer?: React.ReactNode; children: React.ReactNode }> =
   ({ title, sub, icon, onClose, width = 'max-w-3xl', footer, children }) => (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-5 bg-black/75 backdrop-blur-sm" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={`bg-[#1b1d21] border border-[#363a44] rounded-xl shadow-2xl w-full ${width} max-h-[88vh] flex flex-col overflow-hidden`}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center px-5 pt-[86px] pb-[46px] bg-black/75 backdrop-blur-sm" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className={`bg-[#1b1d21] border border-[#363a44] rounded-xl shadow-2xl w-full ${width} max-h-full flex flex-col overflow-hidden`}>
         <div className="px-5 py-4 border-b border-[#363a44] flex items-start justify-between gap-4 bg-[#22242a]">
           <div className="flex items-start gap-3 min-w-0">
             {icon && <div className="p-2 rounded-lg bg-[#6ca4d8]/15 text-[#6ca4d8] border border-[#6ca4d8]/30 shrink-0">{icon}</div>}

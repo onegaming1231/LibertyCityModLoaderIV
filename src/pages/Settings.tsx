@@ -14,9 +14,10 @@ const Row: React.FC<{ ok: boolean | null; text: string; children?: React.ReactNo
     <div className="flex flex-wrap gap-2">{children}</div>
   </div>
 );
-const Help = ['Models, textures and game files  >  update\\<Mod name>\\   (your originals stay untouched)', 'Game data files (.dat, .ide)  >  update\\common\\data\\   (Fusion Fix only reads them there)',
+const Help = ['Models, textures and game files  >  update\\   (the same folders as in the game - your originals stay untouched)', 'Game data files (.dat, .ide)  >  update\\common\\data\\   (mods that change the same file are combined)',
   'Scripts (.cs, .net.dll)  >  scripts\\', 'Plugins (.asi) and helper .dll files  >  the game folder', 'Loose models (.wft .wtd .wdr ...)  >  packed into update\\<Mod name>\\<modname>.img',
-  'Files inside game archives (like playerped.rpf)  >  a modded copy in update\\LC Installer Archives\\', 'Two mods changing the same texture file  >  mixed picture by picture in update\\LC Installer Textures\\',
+  'Files inside game archives (like playerped.rpf, or weapon sounds in resident.rpf)  >  a modded copy in update\\', 'Two mods changing the same model  >  the lower one in My Mods wins (its .img goes in a numbered update folder)',
+  'Two mods changing the same texture file  >  mixed picture by picture in update\\LC Installer Textures\\',
   'Anything replaced is kept safe, and put back when you turn a mod off or uninstall it.'];
 
 export const Settings: React.FC = () => {
@@ -40,6 +41,12 @@ export const Settings: React.FC = () => {
 
   async function change() { const p = await L.dialog.open({ folder: true, title: 'Choose the folder that contains GTAIV.exe', defaultPath: game }); if (p) await setGame(p); }
   async function findIt() { const g = await call<string>('findGame').catch(() => ''); if (g) await setGame(g); else status("Couldn't find GTA IV by itself. Press Change and pick the folder with GTAIV.exe.", 'amber'); }
+  // files that were changed by hand, before this app: only the store the game came from has the originals
+  async function restoreOriginals() {
+    if (!/[\\/]steamapps[\\/]/i.test(game)) { await ask("Your game isn't from Steam. In Rockstar Games Launcher: Settings > Grand Theft Auto IV > Verify Integrity. It downloads every original file that was changed.\n\nMods in the update folder, and the ones in My Mods, stay.", 'Restore Original Files', ['OK']); return; }
+    const a = await ask('Steam checks the game and downloads every original file that was changed (by mods you put in by hand before).\n\nMods in the update folder, and the ones in My Mods, stay.\n\nStart now?', 'Restore Original Files', ['Yes', 'No']);
+    if (a === 'Yes') L.shell.external('steam://validate/12210');
+  }
   async function budget() {
     const nw = await call<string>('bumpVehicleBudget');
     const a = await ask("Set Fusion Fix's vehicle budget to " + nw + "?\n\nMore variety in traffic. If engine sounds go missing or a cutscene loads forever, it's too high. Lower it in plugins\\GTAIV.EFLC.FusionFix.ini.", 'Traffic variety', ['Yes', 'No']);
@@ -81,6 +88,7 @@ export const Settings: React.FC = () => {
             <input readOnly value={game || 'Not found - press Change and pick the folder with GTAIV.exe'} className="flex-1 min-w-[300px] bg-[#111214] border border-[#363a44] rounded-lg px-3 py-2 text-[13.5px] font-mono text-zinc-300" />
             <Btn kind="primary" onClick={change}>Change...</Btn>
             <Btn onClick={findIt}>Find It for Me</Btn>
+            <Btn onClick={restoreOriginals} disabled={!game}>Restore Original Files</Btn>
           </div>
         </Section>
 

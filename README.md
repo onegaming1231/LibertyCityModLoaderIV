@@ -73,6 +73,10 @@ Every mod in one list.
 Two mods change different textures in the **same file** (like two HUD mods)? **Both work.**
 Check for Conflicts shows you what was mixed.
 
+- **Data files** (handling, vehicles, peds, car colors, ped groups): one mod = its file is used exactly as made. More mods = their changes are combined.
+- **Same model in two mods:** the lower one in My Mods wins, also inside `.img` files.
+- **Weapon sounds** (`.ivaud`) go into a modded copy of the game's sound archive. Your original stays as it is.
+
 <img src="docs/screens/conflicts.jpg" alt="Check for Conflicts">
 
 </td>

@@ -15,7 +15,7 @@ const byMainGameFirst = (a, b) => episodeFirst(a) - episodeFirst(b) || a.length 
 let looseIdx = null, texIdx = null, xmlRoots = null;
 function reset() { looseIdx = null; texIdx = null; xmlRoots = null; }
 // game data files a mod may replace by name
-const GAME_DATA = /\.(wtd|wdr|wdd|wft|wbd|wbn|wad|dat|ide|ipl|wpl|xml|gxt|csv|nod|sco|whm|fxc|ivaud|oaf|wvd|wfd)$/i;
+const GAME_DATA = /\.(wtd|wdr|wdd|wft|wbd|wbn|wad|dat|ide|ipl|wpl|xml|gxt|csv|nod|sco|whm|fxc|ivaud|oaf|wvd|wfd|dat1\d|rpf)$/i;
 
 function head(full, n) {
   let fd; try { fd = fs.openSync(full, 'r'); const b = Buffer.alloc(n); const got = fs.readSync(fd, b, 0, n, 0); return b.subarray(0, got); } catch (e) { return Buffer.alloc(0); } finally { if (fd !== undefined) try { fs.closeSync(fd); } catch (e) { /* */ } }
@@ -32,7 +32,7 @@ function looseIndex() {
     const d = J(E.game, root); if (!isDir(d)) continue;
     for (const full of walkFiles(d)) {
       const rel = C.relOf(full, E.game);
-      if (/\.(img|rpf)$/i.test(rel) || /^(pc|tlad\\pc|tbogt\\pc)\\audio\\/i.test(rel)) continue;
+      if (/\.img$/i.test(rel) || (/\.rpf$/i.test(rel) && !/\\audio\\/i.test(rel))) continue;   // sound archives can be replaced whole
       const k = lc(leaf(rel)); if (!looseIdx.has(k)) looseIdx.set(k, []); looseIdx.get(k).push(rel);
     }
   }

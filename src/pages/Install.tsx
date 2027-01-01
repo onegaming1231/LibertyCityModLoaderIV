@@ -2,10 +2,14 @@ import React, { useState } from 'react';
 import { UploadCloud, FileArchive, FolderOpen, Image as ImageIcon, X, AlertTriangle, Info, PackageCheck, Box } from 'lucide-react';
 import { ModelViewer } from '../modals/ModelViewer';
 import { useApp } from '../App';
-import { call, L, baseName, KIND_LABEL, KIND_STYLE, PlanRow, fileUrl } from '../api';
+import { call, L, baseName, realPlace, KIND_LABEL, KIND_STYLE, PlanRow, fileUrl } from '../api';
 import { Btn, Card, PageTitle, Pill, Modal } from '../ui';
 
 const GFX_NOTE = "Psst! Graphics mods (ENB, ReShade, RTX Remix) are the one thing I can't install. Drop those in by hand, and leave the rest to me ;)";
+
+// Choose File and Choose Folder open where you picked the last mod
+const lastDir = () => { try { return localStorage.getItem('lcml-last-dir') || undefined; } catch (e) { return undefined; } };
+const keepDir = (p: string) => { try { localStorage.setItem('lcml-last-dir', p.replace(/[\\/][^\\/]*$/, '')); } catch (e) { /* */ } };
 
 export const Install: React.FC = () => {
   const { plan, setPlan, loadMod, run, refresh, status, game, ask, updateQueue, nextUpdate, startDownload } = useApp();
@@ -16,10 +20,10 @@ export const Install: React.FC = () => {
   async function view3d(src: string) { const m = await run(() => call('openModel', { file: src }), 'Opening ' + baseName(src) + ' in 3D...'); if (m) { setModel(m); status('', 'dim'); } }
 
   async function chooseFile() {
-    const p = await L.dialog.open({ title: 'Pick a mod', filters: [{ name: 'Mods', extensions: ['zip', 'rar', '7z', 'oiv'] }, { name: 'All files', extensions: ['*'] }] });
-    if (p) loadMod(p);
+    const p = await L.dialog.open({ title: 'Pick a mod', defaultPath: lastDir(), filters: [{ name: 'Mods', extensions: ['zip', 'rar', '7z', 'oiv'] }, { name: 'All files', extensions: ['*'] }] });
+    if (p) { keepDir(p); loadMod(p); }
   }
-  async function chooseFolder() { const p = await L.dialog.open({ folder: true, title: 'Pick the mod folder' }); if (p) loadMod(p); }
+  async function chooseFolder() { const p = await L.dialog.open({ folder: true, title: 'Pick the mod folder', defaultPath: lastDir() }); if (p) { keepDir(p); loadMod(p); } }
   async function cancel() { if (plan) await call('cancelPlan', plan.id).catch(() => {}); setPlan(null); updateQueue.current = []; status('Cancelled. Nothing was installed.', 'dim'); }
   async function rowClick(r: PlanRow, i: number) {
     if (!plan) return;
@@ -55,7 +59,7 @@ export const Install: React.FC = () => {
   return (
     <div className="h-full overflow-y-auto"
       onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
-      onDrop={(e) => { e.preventDefault(); (e.nativeEvent as any).handledByPage = true; setOver(false); const f = e.dataTransfer.files[0]; if (f) loadMod(L.pathOf(f)); }}>
+      onDrop={(e) => { e.preventDefault(); (e.nativeEvent as any).handledByPage = true; setOver(false); const f = e.dataTransfer.files[0]; if (f) { keepDir(L.pathOf(f)); loadMod(L.pathOf(f)); } }}>
       <div className="max-w-[1400px] mx-auto p-5 space-y-4">
         <PageTitle icon={<UploadCloud className="w-6 h-6" />} title="Install" sub="Check where each file goes. Your original game files are never touched." />
         <div className="rounded-xl border border-[#6ca4d8]/40 bg-[#18222d]/90 backdrop-blur-md px-4 py-3 text-[13.5px] text-[#b9d6f1] flex items-start gap-2.5"><Info className="w-4 h-4 mt-0.5 shrink-0" />{GFX_NOTE}</div>
@@ -109,9 +113,9 @@ export const Install: React.FC = () => {
                         {/\.(wdr|wft|wdd)$/i.test(r.Source) && <button title="See it in 3D" onClick={(e) => { e.stopPropagation(); view3d(r.Source); }} className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[#6ca4d8]/50 text-[#9cc6ee] text-[11px] font-bold hover:bg-[#6ca4d8]/20"><Box className="w-3 h-3" />3D</button>}
                         <span className="truncate">{baseName(r.Source)}</span>
                       </span>
-                      <span className="text-zinc-400 font-mono text-[12px] truncate flex items-center gap-1.5" title={r.Dest}>
+                      <span className="text-zinc-400 font-mono text-[12px] truncate flex items-center gap-1.5" title={realPlace(r.Dest)}>
                         {!/\.exe$/i.test(r.Source) && <button title="Choose where this file goes" onClick={(e) => { e.stopPropagation(); choosePlace(r, i); }} className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded border border-[#E8A33D]/50 text-[#E8A33D] text-[11px] font-bold font-sans hover:bg-[#E8A33D]/20">Change</button>}
-                        <span className="truncate">{r.Dest ? r.Dest.replace('|', ' > ') : '-'}</span>
+                        <span className="truncate">{r.Dest ? realPlace(r.Dest).replace('|', ' > ') : '-'}</span>
                       </span>
                       <span><Pill className={KIND_STYLE[r.Kind] || ''}>{KIND_LABEL[r.Kind] || r.Kind}</Pill></span>
                       <span className={`leading-snug ${r.Kind === 'MANUAL' ? 'text-amber-200' : 'text-zinc-400'}`}>{r.Note}</span>

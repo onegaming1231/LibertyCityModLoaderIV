@@ -80,16 +80,26 @@ function tsState() {
 function conflictCheck() {
   const out = [];
   if (!E.game) return out;
-  const seen = new Map(), upd = J(E.game, 'update');
+  const seen = new Map(), upd = J(E.game, 'update'), copies = C.loadRootLinks();
   if (isDir(upd)) for (const f of walkFiles(upd)) {
     const rel = C.relOf(f, E.game);
-    if (/^update\\LC Installer Textures\\/i.test(rel)) continue;
+    if (/^update\\LC Installer/i.test(rel) || C.isOrderPath(rel) || copies[lc(rel)]) continue;
     const gp = C.gamePath(rel); if (!seen.has(gp)) seen.set(gp, []); seen.get(gp).push(rel);
   }
   for (const [k, v] of seen) if (v.length > 1) out.push({ result: 'Same file twice', what: k, where: v.join('   |   '), color: 'amber', problem: true });
   if (exists(J(E.game, 'dsound.dll')) && exists(J(E.game, 'dinput8.dll'))) out.push({ result: 'Mods clash', what: "Old ASI loader next to Fusion Fix's loader", where: 'dsound.dll   |   dinput8.dll', color: 'red', problem: true });
   try {
-    const mods = C.loadDb();
+    // the same game file, or the same model / texture inside .img files, in more than one mod
+    const mods = C.loadDb(), by = new Map();
+    for (const m of mods) if (C.isOn(m)) for (const f of m.Files || []) { const g = C.gamePath(f); if (!by.has(g)) by.set(g, []); if (!by.get(g).includes(m.Name)) by.get(g).push(m.Name); }
+    for (const [g, v] of by) {
+      if (v.length < 2 || /\.wtd$/.test(g)) continue;
+      if (C.MERGE_TARGETS.includes(g)) out.push({ result: 'Combined', what: g, where: 'Changes from: ' + v.join(', ') + '  (lower mod wins the same line)', color: 'green' });
+      else out.push({ result: 'Two mods, same file', what: g, where: 'In: ' + v.join(', ') + '   |   Used: ' + v[v.length - 1], color: 'amber', problem: true });
+    }
+    const pairs = new Map(), mixed = C.imgMixSets(mods);
+    for (const [n, l] of C.imgClashes(C.modImgs(mods))) { if (mixed.has(n)) continue; const k = [...new Set(l.map(x => x.mod + ' (' + leaf(x.rel) + ')'))].join('|'); if (!pairs.has(k)) pairs.set(k, { l, names: [] }); pairs.get(k).names.push(n); }
+    for (const { l, names } of pairs.values()) out.push({ result: 'Two mods, same models', what: names.join(', '), where: 'In: ' + [...new Set(l.map(x => x.mod + ' (' + leaf(x.rel) + ')'))].join(', ') + '   |   Used: ' + l[0].mod, color: 'amber', problem: true });
     for (const [k, v] of C.looseMixSets(mods)) out.push({ result: 'Textures mixed', what: k, where: 'Pictures from: ' + v.map(x => x.mod).join(', ') + '  (lower mod wins the same picture)', color: 'green' });
     for (const [k, v] of C.imgMixSets(mods)) out.push({ result: 'Textures mixed', what: k, where: 'Pictures from: ' + v.map(x => x.mod).join(', ') + '  (lower mod wins the same picture)', color: 'green' });
   } catch (e) { /* */ }
@@ -212,7 +222,7 @@ function findExternalMods() {
   for (const k of Object.keys(C.loadRootLinks())) owned.add(lc(k));   // copies the app made so the game sees them
   const groups = new Map();
   const add = (key, name, where, rel) => {
-    if (owned.has(lc(rel)) || isCoreFile(rel)) return;
+    if (owned.has(lc(rel)) || isCoreFile(rel) || C.isOrderPath(rel)) return;
     if (/^update\\/i.test(rel) && C.MERGE_TARGETS.includes(lc(rel.substring(7)))) return;
     if (!groups.has(key)) groups.set(key, { Key: key, Name: name, Where: where, Files: [] });
     groups.get(key).Files.push(rel);
@@ -255,7 +265,7 @@ function findExternalMods() {
   return list.filter(x => x.Files.length && isModGroup(x.Files)).map(x => Object.assign({}, x, foundLabel(x)));
 }
 function foundLabel(fm) {
-  let n = String(fm.Name).replace(/^[\d.\-_ ~!]+(?=\S)/, '').replace(/_/g, ' ');
+  let n = String(fm.Name).replace(/^[.\-_ ~!]+(?=\S)/, '').replace(/_/g, ' ');   // numbers stay: Fusion Fix uses them for load order
   if (!n.trim()) n = String(fm.Name);
   const k = fm.Key;
   const type = k === 'update:~loose' ? 'Loose files' : k.startsWith('update:') ? 'Mod' : k.startsWith('scripts:') ? 'Script' : k.startsWith('plugins:') ? 'Plugin' : k === 'root:scripthook' ? 'Script loader' : k === 'root:gfx' ? 'Graphics' : 'Plugin';
@@ -588,8 +598,7 @@ async function importModList(file) {
   let msg = 'This list has ' + theirs.length + ' mod(s). You already have ' + have.length + '.';
   let open = [];
   if (missing.length) {
-    msg += "\n\nYou don't have:\n" + missing.slice(0, 12).map(t => '- ' + t.Name + (t.Url ? '' : '  (no link)')).join('\n');
-    if (missing.length > 12) msg += '\n...and ' + (missing.length - 12) + ' more';
+    msg += "\n\nYou don't have:\n" + missing.map(t => '- ' + t.Name + (t.Url ? '' : '  (no link)')).join('\n');
     const links = missing.filter(t => t.Url);
     if (links.length) { const r = await E.host.ask(msg + '\n\nOpen the download pages of the ' + links.length + ' mod(s) with a link?', 'Open a Mod List', ['Yes', 'No']); if (r === 'Yes') open = links.slice(0, 15).map(t => t.Url); }
     else await E.host.ask(msg, 'Open a Mod List', ['OK']);

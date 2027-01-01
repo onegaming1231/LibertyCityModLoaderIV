@@ -117,7 +117,10 @@ function gamePath(rel) {
   const s = String(rel).split('\\');
   if (lc(s[0]) !== 'update' || s.length < 3) return lc(rel);
   if (ROOTS.includes(lc(s[1]))) return lc(s.slice(1).join('\\'));
-  return lc(s.slice(2).join('\\'));
+  const gp = lc(s.slice(2).join('\\'));
+  // Fusion Fix loads every extra .img, so two mods' "weapons.img" in their own folders are two different files
+  if (/\.img$/.test(gp) && !isFile(J(E.game, gp))) return lc(rel);
+  return gp;
 }
 function fileIndex(mods) {
   const ix = new Map();
@@ -172,15 +175,45 @@ function findSection(lines, name) {
   }
   return null;
 }
+// the game's data files are plain 8-bit text: read and written byte for byte
+function dataLines(p) { const l = fs.readFileSync(p, 'latin1').replace(/^\xEF\xBB\xBF/, '').split(/\r?\n/); if (l[l.length - 1] === '') l.pop(); return l; }
+const isHandlingLine = (t) => !!t && !t.startsWith(';') && !t.startsWith('#') && t.split(/\s+/).length >= 10;
+// car and ped groups. cargrp.dat: "futo, admiral, # POPCYCLE_GROUP_X" on one line.
+// pedgrp.dat: "# POPCYCLE_GROUP_X", then one ped on each line under it.
+function readGroups(lines) {
+  const g = new Map(); let cur = null;
+  lines.forEach((raw, i) => {
+    const t = String(raw).trim(), h = t.indexOf('#'), head = /^#\s*(POPCYCLE_\w+)/i.exec(t);
+    if (head) { cur = { at: i, inline: false, names: [] }; if (!g.has(lc(head[1]))) g.set(lc(head[1]), cur); return; }
+    const names = (h < 0 ? t : t.substring(0, h)).split(',').map(x => x.trim()).filter(x => /^\w+$/.test(x));
+    const label = h > 0 ? t.substring(h + 1).trim().split(/\s+/)[0] : '';
+    if (label && names.length && (!cur || /^POPCYCLE_/i.test(label))) { if (!g.has(lc(label))) g.set(lc(label), { at: i, inline: true, names }); }
+    else if (cur && h !== 0) cur.names.push(...names);
+  });
+  return g;
+}
+// adds the cars/peds a mod puts in a group that the game doesn't have there
+function mergeGroups(lines, src, vanilla) {
+  const van = readGroups(vanilla), low = (x) => x.names.map(lc);
+  for (const [label, s] of readGroups(src)) {
+    const to = readGroups(lines).get(label); if (!to) continue;
+    const have = new Set([...low(to), ...(van.has(label) ? low(van.get(label)) : [])]);
+    const add = s.names.filter(n => !have.has(lc(n))); if (!add.length) continue;
+    if (to.inline) lines[to.at] = add.join(', ') + ', ' + String(lines[to.at]).replace(/^\s+/, ''); else lines.splice(to.at + 1, 0, ...add);
+  }
+}
 // puts one mod's lines into the combined file: same car/ped = replaced, new = added in its section
-function mergeKeyed(kind, lines, srcPath, defSection) {
-  let changed = 0, sec = defSection;
-  for (const raw of readLines(srcPath)) {
+// (lines the original game file also has are not changes; skip = names a mod with more say already changed)
+function mergeKeyed(kind, lines, src, defSection, vanilla, skip) {
+  if (kind === 'grp') return mergeGroups(lines, src, vanilla);
+  const same = new Set(vanilla.map(dataKey));
+  let sec = defSection;
+  for (const raw of src) {
     const t = raw.trim(); if (!t) continue;
     if (kind === 'handling') {
-      if (t.startsWith(';') || t.startsWith('#')) continue;
-      if (t.split(/\s+/).length < 10) continue;
-      const k = keyedKey(kind, t); let at = -1, lastData = -1, lastSame = -1;
+      if (!isHandlingLine(t) || same.has(dataKey(t))) continue;
+      const k = keyedKey(kind, t); if (skip.has(k)) continue;
+      let at = -1, lastData = -1, lastSame = -1;
       const pre = /[%!$^]/.test(t[0]) ? t[0] : '';
       for (let i = 0; i < lines.length; i++) {
         const b = String(lines[i]).trim();
@@ -189,28 +222,13 @@ function mergeKeyed(kind, lines, srcPath, defSection) {
         if ((/[%!$^]/.test(b[0]) ? b[0] : '') === pre) lastSame = i;
         if (at < 0 && keyedKey(kind, b) === k) at = i;
       }
-      if (at >= 0) { if (String(lines[at]).trim() !== t) { lines[at] = t; changed++; } }
-      else { lines.splice((lastSame >= 0 ? lastSame : lastData) + 1, 0, t); changed++; }
-      continue;
-    }
-    if (kind === 'grp') {
-      const h = t.indexOf('#'); if (h < 1) continue;
-      const label = t.substring(h + 1).trim().split(/\s+/)[0]; if (!label) continue;
-      const names = t.substring(0, h).split(',').map(s => s.trim()).filter(s => /^[A-Za-z0-9_]+$/.test(s));
-      if (!names.length) continue;
-      for (let i = 0; i < lines.length; i++) {
-        const b = String(lines[i]); const bh = b.indexOf('#'); if (bh < 1) continue;
-        if (!eqI(b.substring(bh + 1).trim().split(/\s+/)[0], label)) continue;
-        const have = b.substring(0, bh).split(',').map(s => lc(s.trim()));
-        const nw = names.filter(n => !have.includes(lc(n)));
-        if (nw.length) { lines[i] = nw.join(', ') + ', ' + b.replace(/^\s+/, ''); changed++; }
-        break;
-      }
+      if (at >= 0) lines[at] = t; else lines.splice((lastSame >= 0 ? lastSame : lastData) + 1, 0, t);
       continue;
     }
     if (t.startsWith('#')) continue;
     if (/^[A-Za-z][A-Za-z0-9_]*$/.test(t)) { sec = eqI(t, 'end') ? defSection : lc(t); continue; }
     const k = keyedKey(kind, t);
+    if (same.has(dataKey(t)) || skip.has(k)) continue;
     let useSec = sec;
     if (!useSec) {
       const nums = t.split(',').slice(1).filter(s => /^\d+$/.test(s.trim())).length;
@@ -221,17 +239,42 @@ function mergeKeyed(kind, lines, srcPath, defSection) {
       }
     }
     const r = findSection(lines, useSec);
-    if (!r) { lines.push('', useSec, t, 'end'); changed++; continue; }
+    if (!r) { lines.push('', useSec, t, 'end'); continue; }
     let at = -1;
     for (let i = r[0] + 1; i < r[1]; i++) {
       const b = String(lines[i]).trim(); if (!b || b.startsWith('#')) continue;
-      if (useSec === 'col') { if (lineKey(b) === lineKey(t)) { at = i; break; } continue; }
+      if (useSec === 'col') { if (dataKey(b) === dataKey(t)) { at = i; break; } continue; }
       if (keyedKey(kind, b) === k) { at = i; break; }
     }
-    if (at >= 0) { if (String(lines[at]).trim() !== t) { lines[at] = t; changed++; } }
-    else { lines.splice(r[1], 0, t); changed++; }
+    if (at >= 0) lines[at] = t; else lines.splice(r[1], 0, t);
   }
-  return changed;
+}
+const dataKey = (l) => lineKey(l).replace(/\s*,\s*/g, ',');
+// the cars / peds / groups a data file has lines for; changed = only the ones that differ from the game's file
+function dataNames(kind, lines, vanilla) {
+  if (kind === 'grp') return new Set(vanilla ? [] : readGroups(lines).keys());
+  const same = new Set((vanilla || []).map(dataKey)), out = new Set();
+  for (const l of lines) {
+    const t = l.trim(); if (same.has(dataKey(t))) continue;
+    if (kind === 'handling' ? isHandlingLine(t) : t.includes(',') && !t.startsWith('#')) out.add(keyedKey(kind, t));
+  }
+  return out;
+}
+// a mod's complete file (not just a few lines to add): it has more than half of what the game's own file has
+function isWholeFile(kind, lines, vanilla) {
+  const mine = dataNames(kind, lines), all = dataNames(kind, vanilla);
+  // one new car added to every group is still just a few names
+  const size = (l) => kind === 'grp' ? [...readGroups(l).values()].reduce((n, g) => n + g.names.length, 0) : 1;
+  return [...all].filter(n => mine.has(n)).length * 2 > all.size && size(lines) * 2 > size(vanilla);
+}
+// The lowest mod in My Mods with a complete file is used exactly as its author made it.
+// What other mods change is added to it; mods with just a few lines are added to the game's file.
+function combineKeyed(kind, sec, vanilla, srcs) {
+  let best = -1; srcs.forEach((s, i) => { if (s.whole || isWholeFile(kind, s.lines, vanilla)) best = i; });
+  const lines = (best >= 0 ? srcs[best].lines : vanilla).slice();
+  const own = best >= 0 ? dataNames(kind, lines, vanilla) : new Set();
+  srcs.forEach((s, i) => { if (i !== best) mergeKeyed(kind, lines, s.lines, sec, vanilla, i < best ? own : new Set()); });
+  return lines;
 }
 function rebuildMerges(mods) {
   if (!E.game) return;
@@ -259,20 +302,22 @@ function rebuildMerges(mods) {
     let lines = [], skipped = [];
     if (KEYED[target]) {
       if (!ours.has(target) && isFile(out) && !isFile(keepRp)) { mkParent(keepRp); fs.copyFileSync(out, keepRp); }
-      lines = readLines(isFile(keepRp) ? keepRp : orig);
-      const def = KEYED[target]; const kind = def.split(':')[0]; const sec = def.includes(':') ? def.split(':')[1] : '';
-      for (const s of srcs) { try { mergeKeyed(kind, lines, s.path, sec); } catch (e) { skipped.push(s.mod + ': ' + e.message); } }
+      const [kind, sec] = [...KEYED[target].split(':'), ''];
+      const parts = srcs.map(s => ({ lines: dataLines(s.path) }));
+      if (isFile(keepRp)) parts.unshift({ lines: dataLines(keepRp), whole: true });   // the one you put there yourself
+      lines = combineKeyed(kind, sec, dataLines(orig), parts);
       srcs = [];
-    } else lines = readLines(orig);
+    } else lines = dataLines(orig);
     const have = new Set(lines.map(lineKey));
     for (const s of srcs) {
-      for (const l of readLines(s.path)) {
+      for (const l of dataLines(s.path)) {
         const k = lineKey(l);
         if (!k || k.startsWith('#') || have.has(k)) continue;
         if (!lineTargetOk(l, known)) { skipped.push(s.mod + ': ' + l.trim()); continue; }
         const kw = l.trim().split(/\s+/)[0]; let at = -1;
         for (let i = lines.length - 1; i >= 0; i--) if (eqI(String(lines[i]).trim().split(/\s+/)[0], kw)) { at = i; break; }
-        if (at >= 0) lines.splice(at + 1, 0, l.trim()); else lines.push(l.trim());
+        if (at >= 0 && target.endsWith('images.txt')) lines[at] = l.trim();   // same archive, other setting
+        else if (at >= 0) lines.splice(at + 1, 0, l.trim()); else lines.push(l.trim());
         have.add(k);
       }
     }
@@ -480,6 +525,7 @@ function mixArchiveTextures(arc, orig, key, inner, srcs) {
 const copyRank = (rel) => (/^update\\common\\shaders\\/i.test(rel) && /\.fxc$/i.test(rel)) ? 1 : 0;
 function syncFiles(rels, mods) {
   mods = mods || loadDb();
+  try { unorderImgs(); } catch (e) { appendLog('errors.log', 'img order: ' + e.message); }
   const dep = loadDeployed();
   const byName = new Map(mods.map(m => [lc(m.Name), m]));
   const ix = fileIndex(mods), built = builtArchives(mods), mixLoose = looseMixSets(mods);
@@ -546,7 +592,67 @@ function syncFiles(rels, mods) {
   if (list.some(isMergeCopy)) { try { rebuildMerges(mods); } catch (e) { appendLog('merges.log', e.message); } }
   if (list.some(r => /\.ide$/i.test(r))) { try { updateTrainerLists(mods); } catch (e) { /* */ } }
   if (list.some(r => /\.(wtd|img)$/i.test(r))) { try { rebuildTextureMixes(mods); } catch (e) { appendLog('texture-mix.log', e.stack || e.message); } }
+  try { orderImgs(mods); } catch (e) { appendLog('errors.log', 'img order: ' + (e.stack || e.message)); }
   try { publishRootFiles(); } catch (e) { appendLog('errors.log', 'root files: ' + (e.stack || e.message)); }
+}
+
+// ---------------------------------------------------------------- which mod's .img wins
+// Fusion Fix loads the .img files in update sorted by their first folder's name, then by depth, then by name, and the
+// first one that has a model or texture wins. When that isn't the order of My Mods, the .img files move into
+// numbered folders (update\001 LC Order\<where it was>), lowest mod first.
+const ORDER_RE = /^update\\\d{3} LC Order\\/i;
+const isOrderPath = (rel) => ORDER_RE.test(rel);
+const orderPath = () => J(dataDir(), 'img-order.json');
+const isFusionImg = (rel) => /^update\\GTAIV\.EFLC\.FusionFix\\/i.test(rel);
+function imgBefore(a, b) {
+  const x = lc(a).split('\\'), y = lc(b).split('\\');
+  if (x[1] !== y[1]) return x[1] < y[1] ? -1 : 1;
+  return x.length - y.length || lc(a).localeCompare(lc(b), 'en', { numeric: true });
+}
+// every extra .img of the mods that are on, with what's inside. Fusion Fix's own files count as the top of the list:
+// any mod may change them, also after Fusion Fix was updated
+function modImgs(mods) {
+  const out = [];
+  mods.forEach((m, i) => {
+    if (!isOn(m) || !inLib(m)) return;
+    for (const f of (m.Files || []).map(String)) {
+      if (!/^update\\.*\.img$/i.test(f) || ROOTS.includes(lc(f.split('\\')[1])) || /^update\\LC Installer/i.test(f)) continue;
+      const p = libFile(m.Name, f); if (isFile(p)) out.push({ at: isFusionImg(f) ? -1 : i, mod: m.Name, rel: f, names: imgEntryNames(p).map(lc) });
+    }
+  });
+  return out;
+}
+// models and textures that more than one mod's .img has: name -> those .img files, the winner first
+function imgClashes(imgs) {
+  const by = new Map();
+  for (const x of imgs) for (const n of x.names) { if (!by.has(n)) by.set(n, []); by.get(n).push(x); }
+  for (const [n, l] of by) { if (new Set(l.map(x => x.at)).size < 2) by.delete(n); else l.sort((a, b) => b.at - a.at); }
+  return by;
+}
+// everything back at its normal place, so the rest of the app never has to know about the numbered folders
+function unorderImgs() {
+  const st = readJson(orderPath(), {}) || {}, dep = loadDeployed(), stuck = {};
+  for (const k of Object.keys(st)) {
+    const from = J(E.game, st[k]), to = J(E.game, k); if (!isFile(from)) continue;
+    try {
+      if (dep[lc(k)] && !exists(to)) { mkParent(to); fs.renameSync(from, to); } else fs.rmSync(from, { force: true });
+      removeEmptyDirs(path.dirname(from));
+    } catch (e) { stuck[k] = st[k]; }   // in use by the game: tried again next time
+  }
+  if (Object.keys(stuck).length) writeJson(orderPath(), stuck); else if (Object.keys(st).length) rm(orderPath());
+}
+function orderImgs(mods) {
+  if (isFile(orderPath())) return;
+  const dep = loadDeployed(), imgs = modImgs(mods).filter(x => eqI(dep[lc(x.rel)], x.mod));
+  const wrong = [...imgClashes(imgs).values()].some(l => l.slice(1).some(o => o.at < l[0].at && imgBefore(l[0].rel, o.rel) > 0));
+  if (!wrong) return;
+  const st = {}, ats = [...new Set(imgs.map(x => x.at))].sort((a, b) => b - a);
+  for (const x of imgs) if (!isFusionImg(x.rel)) st[x.rel] = 'update\\' + String(ats.indexOf(x.at) + 1).padStart(3, '0') + ' LC Order\\' + x.rel.substring(7);
+  writeJson(orderPath(), st);   // written first: if the PC stops halfway, the next start puts everything back
+  for (const k of Object.keys(st)) {
+    const from = J(E.game, k), to = J(E.game, st[k]); if (!isFile(from)) continue;
+    mkParent(to); fs.renameSync(from, to); removeEmptyDirs(path.dirname(from));
+  }
 }
 
 // ---------------------------------------------------------------- what the game really loads from "update"
@@ -642,15 +748,19 @@ function archiveIndex(quiet) {
     let st; try { st = fs.statSync(J(E.game, rel)); } catch (e) { continue; }
     const sig = st.size + '|' + st.mtimeMs;
     const c = cache[rel]; let files;
-    if (c && String(c.Sig) === sig) files = Array.isArray(c.Files) ? c.Files : (c.Files ? [c.Files] : []);
+    // audio archives: older versions of the app saved them as empty; the huge speech ones are left out
+    let big = false; try { const q = /\.rpf$/i.test(rel) ? F.rpf.entries(J(E.game, rel)) : null; big = !!(q && q.audio && q.count > 20000); if (q && q.audio && !big && c && !(c.Files || []).length) c.Sig = ''; } catch (e) { /* */ }
+    if (big) files = [];
+    else if (c && String(c.Sig) === sig) files = Array.isArray(c.Files) ? c.Files : (c.Files ? [c.Files] : []);
     else {
       if (!quiet) status("Reading what's inside your game archives (" + n + ' of ' + all.length + ', first time only)...', 'dim');
-      files = []; try { files = readArchiveList(rel, key).map(x => x.inner); } catch (e) { /* audio archives and odd files are skipped */ }
+      files = []; try { files = readArchiveList(rel, key).map(x => x.inner); } catch (e) { /* odd files are skipped */ }
       changed = true;
     }
     fresh[rel] = { Sig: sig, Files: files };
     for (const inner of files) {
-      const lf = lc(String(inner).split('/').pop());
+      // sounds are found by their name's hash, the only name the game keeps
+      const lf = /\\audio\\.*\.rpf$/i.test(rel) ? F.rpf.audioKey(String(inner)) : lc(String(inner).split('/').pop());
       if (!byName.has(lf)) byName.set(lf, []);
       byName.get(lf).push({ Archive: rel, Inner: String(inner) });
     }
@@ -660,7 +770,7 @@ function archiveIndex(quiet) {
 }
 // the game archive a file name lives in (main game first, then the episodes)
 function findInArchives(name) {
-  const ix = archiveIndex(); const hits = ix.get(lc(name)); if (!hits || !hits.length) return null;
+  const ix = archiveIndex(); const hits = ix.get(/\.ivaud$/i.test(name) ? F.rpf.audioKey(name) : lc(name)); if (!hits || !hits.length) return null;
   return hits.slice().sort((a, b) =>
     ((/^(tlad|tbogt)[\\/]/i.test(a.Archive) ? 1 : 0) - (/^(tlad|tbogt)[\\/]/i.test(b.Archive) ? 1 : 0)) ||
     ((/\.img$/i.test(a.Archive) ? 0 : 1) - (/\.img$/i.test(b.Archive) ? 0 : 1)) || (a.Archive.length - b.Archive.length))[0];
@@ -842,8 +952,8 @@ module.exports = {
   ROOTS, dataDir, loadDb, saveDb, isOn, inLib, libFile, replacedFile, loadDeployed, saveDeployed, getOwner, modArchives, modSource, modPath, cleanName, allModFiles,
   placeFile, sameFile, removeEmptyDirs, trash, gamePath, fileIndex, getWinner,
   ARCHIVE_DIR, DATA_DIR, MIX_DIR, MIX_IMG, isWholeArchiveCopy, builtArchives,
-  KEYED, MERGE_TARGETS, LINE_FILES, isMergeCopy, isDataPath, updateDest, lineKey, mergeKeyed, rebuildMerges, ideNames, updateTrainerLists,
+  KEYED, MERGE_TARGETS, LINE_FILES, isMergeCopy, isDataPath, updateDest, lineKey, rebuildMerges, ideNames, updateTrainerLists,
   isMixWtd, imgName, isModImg, looseMixSets, imgMixSets, rebuildTextureMixes, mixArchiveTextures,
-  copyRank, syncFiles, publishRootFiles, loadRootLinks, rootPathOf, archiveKey, gameArchives, readArchiveList, archiveIndex, findInArchives, archiveBase, touchesArchive, rebuildArchives, updateArchivesIfStale, updateWholeCopies,
+  copyRank, syncFiles, isOrderPath, modImgs, imgClashes, imgBefore, publishRootFiles, loadRootLinks, rootPathOf, archiveKey, gameArchives, readArchiveList, archiveIndex, findInArchives, archiveBase, touchesArchive, rebuildArchives, updateArchivesIfStale, updateWholeCopies,
   convertToLibrary, renameOldImgs, moveDataFiles, moveKeyedData, importToLibrary, repairImgArchives, setGame, resetCaches,
 };

@@ -11,7 +11,7 @@ const { E, J, lc, eqI, isFile, isDir, exists, leaf, walkFiles, readLines, readTe
 const status = (t, c) => C.status(t, c);
 
 const DOC_EXT = ['.url', '.htm', '.html', '.pdf', '.rtf', '.lnk'];
-const DATA_EXT = ['.wtd', '.wdr', '.wft', '.wdd', '.wbd', '.wbn', '.wpl', '.ide', '.ipl', '.wad', '.wvd', '.wfd', '.nod', '.sco', '.rpf', '.whm', '.gxt', '.dat', '.xml', '.csv', '.wav', '.bik'];
+const DATA_EXT = ['.wtd', '.wdr', '.wft', '.wdd', '.wbd', '.wbn', '.wpl', '.ide', '.ipl', '.wad', '.wvd', '.wfd', '.nod', '.sco', '.rpf', '.whm', '.gxt', '.dat', '.xml', '.csv', '.wav', '.bik', '.ivaud'];
 const IMG_EXT = ['.wft', '.wtd', '.wdr', '.wdd', '.wbd', '.wbn'];
 const MODEL_EXT = ['.wtd', '.wdr', '.wft', '.wdd', '.wbd', '.wbn', '.wpl', '.ide', '.ipl', '.wad', '.wvd', '.wfd', '.nod', '.sco', '.rpf', '.img'];
 const KNOWN_PATHS = {
@@ -331,6 +331,15 @@ function isModSettingsText(f, root, scriptDirs, asiDirs) {
   return false;
 }
 
+// a .txt in one of the mod's game folders (update, common, pc, TLAD, TBoGT), or named like one of the game's own, is a game file
+function isGameText(f, root) {
+  if (f.ext !== '.txt') return false;
+  const segs = C.relOf(f.full, root).split('\\'), at = segs.slice(0, -1).findIndex(s => lc(s) === 'update' || C.ROOTS.includes(lc(s)));
+  if (at < 0) return !NOTE_NAME.test(f.name) && !!S.looseGamePath(f.name);
+  const gp = segs.slice(lc(segs[at]) === 'update' ? at + 1 : at).join('\\');
+  return !NOTE_NAME.test(f.name) || isFile(J(E.game, gp));
+}
+
 // ---------------------------------------------------------------- data lines in a notes file
 function isDataLine(target, t) {
   const lf = leaf(target);
@@ -506,7 +515,7 @@ function buildPlan(root, modName) {
     }
     // a file the mod's program asks for by name is a data file (short names like "10" match by chance, pictures never count)
     const usedByCode = codeText && !isPicture(f) && !SOURCE_CODE.test(f.name) && !/^read ?me/i.test(f.name) && stemOf(f.name).length >= 4 && codeLc.includes(lc(stemOf(f.name)));
-    if (isDoc(f, gfxDirs) && !usedByCode && !isModSettingsText(f, root, scriptDirs, asiDirs)) { rows.push(docRow(f)); continue; }
+    if (isDoc(f, gfxDirs) && !isGameText(f, root) && !usedByCode && !isModSettingsText(f, root, scriptDirs, asiDirs)) { rows.push(docRow(f)); continue; }
     const rel = C.relOf(f.full, root), segs = rel.split('\\');
     const skipDir = segs.slice(0, -1).filter(s => /do ?n.?t ?copy|dont ?copy|not ?copy|^_?optional\b|^backups?$|^original ?files$|^originals?$|^alternat/i.test(s));
     if (skipDir.length) { rows.push(row(f.full, '', 'SKIP', "Left out - the mod's '" + skipDir[0] + "' folder (click it to add it anyway)")); continue; }
@@ -531,6 +540,11 @@ function buildPlan(root, modName) {
       if (arcRel) rows.push(row(f.full, arcRel + '|' + innerPath, 'ARCHIVE', 'Packed into ' + arcName + ' automatically'));
       else rows.push(row(f.full, '', 'MANUAL', 'Goes inside ' + arcName + ", which isn't in your game folder"));
       continue;
+    }
+    // sounds (weapons, explosions, doors...) go inside the game's sound archives
+    if (e === '.ivaud') {
+      let hit = null; try { hit = C.findInArchives(f.name); } catch (er) { /* */ }
+      rows.push(hit ? archiveRow(f.full, hit, mod) : row(f.full, '', 'MANUAL', "A sound the game doesn't have under this name - check the mod's readme for the .rpf it goes in")); continue;
     }
     if (/^(head|uppr|lowr|feet|hand|hair|teef|suse|sus2|accs|task|decl|jaw)_(diff_|normal_|spec_)?\d{3}_/.test(n)) {
       const arcRel = findArchivePath('pc\\models\\cdimages\\', 'playerped.rpf');
@@ -702,8 +716,10 @@ function loadMod(p) {
   resetIndexes();
   const tmp = expandMod(p);
   const fileName = path.basename(p);
-  let name = stemOf(fileName).replace(/^[0-9_]+/, '').replace(/[ _-]*[0-9]{6,}.*$/, '').replace(/[_-]+/g, ' ');
-  if (!C.cleanName(name)) name = stemOf(fileName);
+  // the number a site puts in front (1629473_my-mod.zip) goes, but not a mod's own number (5x.Modded.Weapons)
+  const stem = isDir(p) ? fileName : stemOf(fileName);
+  let name = stem.replace(/^\d{4,}[_ -]+(?=.*[A-Za-z])/, '').replace(/[ _-]*[0-9]{6,}.*$/, '').replace(/[_-]+/g, ' ');
+  if (!C.cleanName(name)) name = stem;
   if (!C.cleanName(name)) name = 'Mod ' + new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '');
   const nx = nexusFromName(fileName);
   if (nx && C.cleanName(nx.Name)) name = nx.Name;
@@ -730,11 +746,20 @@ function chooseRowFolder(r, folderFull) {
   if (!lc(folderFull).startsWith(lc(E.game))) { const e = new Error('Please pick a folder inside your GTA IV folder:\n' + E.game); e.friendly = true; throw e; }
   const rel = C.relOf(folderFull, E.game).replace(/\\+$/, '');
   const name = path.basename(r.Source);
-  r.Dest = rel ? rel + '\\' + name : name;
+  // the game's own folders are never changed: the file goes to the same place inside update, where the game reads it first
+  const gameDir = C.ROOTS.includes(lc(rel.split('\\')[0]));
+  r.Dest = (gameDir ? 'update\\' : '') + (rel ? rel + '\\' : '') + name;
   r.Kind = /^scripts/i.test(rel) ? 'SCRIPT' : 'GAME FOLDER';
-  r.Note = 'You chose this folder (remembered for next time)';
+  r.Note = gameDir ? 'You chose this folder - it goes in update, so your original file stays as it is' : 'You chose this folder (remembered for next time)';
   saveLearned(name, rel);
   return r;
+}
+
+// which mod changes a game file, whatever folder of update its copy is in (files the app combines don't clash)
+function ownersByGamePath(mods) {
+  const h = new Map();
+  for (const m of mods) for (const f of m.Files || []) if (/^update\\/i.test(f)) { const g = C.gamePath(f); if (!C.MERGE_TARGETS.includes(g)) h.set(g, m.Name); }
+  return h;
 }
 
 // ---------------------------------------------------------------- install / uninstall / on / off
@@ -770,7 +795,8 @@ async function installPlan(plan, opts) {
   const rows = plan.rows;
   const warn = [], gamePaths = new Map();
   const upd = J(E.game, 'update');
-  if (isDir(upd)) for (const f of walkFiles(upd)) { const rel = C.relOf(f, E.game); gamePaths.set(C.gamePath(rel), rel); }
+  if (isDir(upd)) for (const f of walkFiles(upd)) { const rel = C.relOf(f, E.game); if (!C.isOrderPath(rel)) gamePaths.set(C.gamePath(rel), rel); }
+  const others = mods.filter(m => m.Name !== mod && C.isOn(m)), ownerOf = ownersByGamePath(others);
   for (const r of rows) {
     if (!r.Dest) continue;
     if (r.Kind !== 'CORE' && WRAPPERS.includes(lc(r.Dest)) && exists(J(E.game, r.Dest)) && !C.getOwner(r.Dest, mods)) {
@@ -786,12 +812,15 @@ async function installPlan(plan, opts) {
     if (owner) warn.push(r.Dest + "  (belongs to '" + owner + "')");
     else if (r.Kind === 'OVERLOADER') {
       const gp = C.gamePath(r.Dest);
-      if (gamePaths.has(gp) && !eqI(gamePaths.get(gp), r.Dest) && !C.MERGE_TARGETS.includes(gp) && !/\.wtd$/.test(gp) && !/^update\\LC Installer/i.test(gamePaths.get(gp))) warn.push(gp + '  (already replaced by ' + gamePaths.get(gp) + ')');
+      if (gamePaths.has(gp) && !eqI(gamePaths.get(gp), r.Dest) && !C.MERGE_TARGETS.includes(gp) && !/\.wtd$/.test(gp) && !/^update\\LC Installer/i.test(gamePaths.get(gp))) warn.push(gp + (ownerOf.has(gp) ? "  (also changed by '" + ownerOf.get(gp) + "')" : '  (you already have ' + gamePaths.get(gp) + ')'));
     }
   }
+  // models and textures inside .img files that another mod's .img has too
+  const mine = new Set(rows.filter(r => r.Kind === 'IMG').map(r => lc(path.basename(r.Source))));
+  for (const r of rows) if (/\.img$/i.test(r.Dest || '') && r.Kind !== 'IMG' && !['SKIP', 'MANUAL'].includes(r.Kind)) { try { for (const x of F.img.read(r.Source, null)) mine.add(lc(x.name)); } catch (e) { /* */ } }
+  if (mine.size) for (const x of C.modImgs(others)) for (const n of x.names) if (mine.has(n) && !(/\.wtd$/.test(n) && C.isModImg({ Name: x.mod }, x.rel))) warn.push(n + "  (also in '" + x.mod + "', " + leaf(x.rel) + ')');
   if (warn.length && !opts.skipChecks) {
-    let msg = 'This mod clashes with what you already have:\n\n' + warn.slice(0, 12).join('\n');
-    if (warn.length > 12) msg += '\n...and ' + (warn.length - 12) + ' more';
+    let msg = 'This mod clashes with what you already have (' + warn.length + '):\n\n' + warn.join('\n');
     msg += '\n\nThe mod lower in My Mods wins. Install anyway?';
     const r = await E.host.ask(msg, 'Conflict check', ['Yes', 'No']);
     if (r !== 'Yes') { status('Install cancelled. Nothing was changed.', 'dim'); return { ok: false }; }
@@ -870,18 +899,17 @@ async function enableMod(name) {
   let mods = C.loadDb(); let m = mods.find(x => x.Name === name); if (!m || C.isOn(m)) return false;
   if (!C.inLib(m)) { C.convertToLibrary(); mods = C.loadDb(); m = mods.find(x => x.Name === name); }
   const others = mods.filter(x => x.Name !== name);
-  const clash = [], clashMods = [];
+  const clash = [], clashMods = [], ownerOf = ownersByGamePath(others.filter(C.isOn));
   for (const rel of m.Files || []) {
     if (/\.wtd$/i.test(rel)) continue;   // texture files are mixed
-    const o = C.getOwner(rel, others); if (o) { clash.push(rel + "  ('" + o + "')"); if (!clashMods.includes(o)) clashMods.push(o); }
+    const o = C.getOwner(rel, others) || ownerOf.get(C.gamePath(rel)); if (o) { clash.push(rel + "  ('" + o + "')"); if (!clashMods.includes(o)) clashMods.push(o); }
   }
   for (const it of C.modArchives(m)) {
     if (/\.wtd$/i.test(it.Inner)) continue;
     for (const om of others) { if (!C.isOn(om)) continue; for (const x of C.modArchives(om)) if (eqI(x.Archive, it.Archive) && eqI(String(x.Inner).replace(/^\?/, ''), String(it.Inner).replace(/^\?/, ''))) { clash.push(leaf(it.Archive) + ' > ' + String(it.Inner).replace(/^\?/, '') + "  ('" + om.Name + "')"); if (!clashMods.includes(om.Name)) clashMods.push(om.Name); } }
   }
   if (clash.length) {
-    let msg = "'" + name + "' changes the same files as: " + clashMods.join(', ') + '\n\n' + clash.slice(0, 8).join('\n');
-    if (clash.length > 8) msg += '\n...and ' + (clash.length - 8) + ' more';
+    let msg = "'" + name + "' changes the same files as: " + clashMods.join(', ') + '\n\n' + clash.join('\n');
     const r = await E.host.ask(msg + '\n\nWhich files should be used?', 'Two mods, same files', [name + ' wins', 'Keep the other mod', 'Cancel']);
     if (r === 'Cancel' || !r) return false;
     if (r === name + ' wins') mods = [...others, m];

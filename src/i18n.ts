@@ -1,6 +1,6 @@
 // App language. The app is written in English; for another language each piece of text on screen is swapped
-// for its translation as it appears. A number inside a text is matched as {n}.
-// shortcut: text built from names (like "Uninstall 'X'?") stays English, add a {n}-style pattern if people ask.
+// for its translation as it appears. A number inside a text is matched as {n}, a name as {s}.
+import { RU_MORE } from './ru';
 export const LANGS: Record<string, string> = { en: 'English', ru: 'Русский' };
 
 const RU: Record<string, string> = {
@@ -121,9 +121,10 @@ const RU: Record<string, string> = {
   'Cousin! Your mods have arrived!': 'Брат! Твои моды прибыли!', "Grab a Cluckin' Bell bucket while the files copy.": "Возьми ведёрко Cluckin' Bell, пока файлы копируются.",
   'Sprunk: the official drink of mod installing.': 'Sprunk: официальный напиток установки модов.', 'Packie says: clean job, no loose ends.': 'Пэки говорит: чистая работа, без хвостов.',
 };
-const DICTS: Record<string, Record<string, string>> = { ru: RU };
+const DICTS: Record<string, Record<string, string>> = { ru: { ...RU, ...RU_MORE } };
 
 let dict: Record<string, string> | null = null;
+let patterns: [RegExp, string, string[]][] = [];   // the texts with a name in them
 export function getLang() { try { return localStorage.getItem('lcml-lang') || 'en'; } catch (e) { return 'en'; } }
 export function setLang(l: string) { try { localStorage.setItem('lcml-lang', l); } catch (e) { /* */ } location.reload(); }
 
@@ -136,9 +137,22 @@ export function tr(s: string): string | null {
   const nums: string[] = [];
   const k = t.replace(/\d+(?:\.\d+)?/g, (m) => { nums.push(m); return '{n}'; });
   r = nums.length ? dict[k] : undefined;
-  if (r === undefined) return null;
+  if (r === undefined) return tr2(s, t);
   let i = 0; const out = s.replace(t, r.replace(/\{n\}/g, () => nums[i++] ?? ''));
   return out === s ? null : out;
+}
+
+function tr2(s: string, t: string): string | null {
+  // a message with several lines: line by line
+  if (t.includes('\n')) { const out = s.split('\n').map((l) => tr(l) ?? l).join('\n'); return out === s ? null : out; }
+  for (const [re, to, kinds] of patterns) {
+    const m = re.exec(t); if (!m) continue;
+    const left: Record<string, string[]> = { '{n}': [], '{s}': [] };
+    kinds.forEach((k, i) => left[k].push(m[i + 1]));
+    const out = s.replace(t, () => to.replace(/\{[ns]\}/g, (k) => left[k].shift() ?? ''));
+    return out === s ? null : out;
+  }
+  return null;
 }
 
 function fix(n: Node) {
@@ -151,6 +165,8 @@ function fix(n: Node) {
 export function startTranslation() {
   dict = DICTS[getLang()] || null;
   if (!dict) return;
+  patterns = Object.entries(dict).filter(([k]) => k.includes('{s}')).map(([k, v]) => [
+    new RegExp('^' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\\\{n\\\}/g, '(\\d+(?:\\.\\d+)?)').replace(/\\\{s\\\}/g, '(.+?)') + '$'), v, k.match(/\{[ns]\}/g) || []]);
   document.documentElement.lang = getLang();
   fix(document.body);
   new MutationObserver((ms) => { for (const m of ms) { if (m.type === 'characterData') fix(m.target); else if (m.type === 'attributes') fix(m.target); else m.addedNodes.forEach(fix); } })

@@ -69,7 +69,7 @@ export const MyMods: React.FC = () => {
   async function refreshAll() {
     const changes = await run(() => call<string[]>('tidyFoundMods', true), 'Checking your game folder...');
     await refresh(); foundHidden = false; setHidden(false); await scanFound();
-    if (changes && changes.length) await ask('I tidied your mod list:\n\n' + changes.slice(0, 15).map((c) => '-  ' + c).join('\n') + (changes.length > 15 ? '\n...and ' + (changes.length - 15) + ' more' : '') + '\n\nNothing was moved or deleted. Only the list changed.', 'My Mods', ['OK']);
+    if (changes && changes.length) await ask('I tidied your mod list:\n\n' + changes.map((c) => '-  ' + c).join('\n') + '\n\nNothing was moved or deleted. Only the list changed.', 'My Mods', ['OK']);
     else status('Refreshed. Your list is up to date.', 'green');
   }
   async function cleanUp() {

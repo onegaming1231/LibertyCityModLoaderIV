@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Layers, Trash2, ExternalLink, Power, ArrowUp, ArrowDown, Pencil } from 'lucide-react';
 import { useApp } from '../App';
-import { call, L, ModRow } from '../api';
+import { call, L, ModRow, realPlace } from '../api';
 import { Btn, Modal, Pill } from '../ui';
 
 export const ModDetail: React.FC<{ mod: ModRow; onClose: () => void }> = ({ mod, onClose }) => {
@@ -41,7 +41,7 @@ export const ModDetail: React.FC<{ mod: ModRow; onClose: () => void }> = ({ mod,
         <div>
           <div className="text-[12px] font-bold uppercase tracking-wider text-zinc-400 font-barlow-condensed mb-2">Its files ({mod.fileList.length})</div>
           <div className="max-h-72 overflow-y-auto rounded-lg border border-[#2d3038] bg-[#111214] divide-y divide-[#22252b]">
-            {mod.fileList.map((f) => <div key={f} className="px-3 py-1.5 text-[12.5px] font-mono text-zinc-300 break-all">{f}</div>)}
+            {mod.fileList.map((f) => <div key={f} className="px-3 py-1.5 text-[12.5px] font-mono text-zinc-300 break-all">{realPlace(f)}</div>)}
           </div>
         </div>
       </div>

@@ -12,12 +12,12 @@ export const AskDialog: React.FC<{ req: AskReq; onDone: (v: string) => void }> =
   }, [req, onDone, cancel]);
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-6 bg-black/70 backdrop-blur-sm">
-      <div className="bg-[#1b1d21] border border-[#3d424d] rounded-xl shadow-2xl w-full max-w-xl overflow-hidden">
+      <div className={`bg-[#1b1d21] border border-[#3d424d] rounded-xl shadow-2xl w-full ${req.message.length > 700 ? 'max-w-4xl' : 'max-w-xl'} overflow-hidden`}>
         <div className="px-5 pt-5 pb-4 flex gap-4">
           <div className="p-2 h-fit rounded-lg bg-[#6ca4d8]/15 text-[#6ca4d8] border border-[#6ca4d8]/30"><HelpCircle className="w-5 h-5" /></div>
           <div className="min-w-0 flex-1">
             <h3 className="text-[22px] font-bebas tracking-wide text-white leading-tight">{req.title}</h3>
-            <div className="mt-2 text-[14px] text-zinc-300 whitespace-pre-wrap leading-relaxed max-h-[55vh] overflow-y-auto pr-1">{req.message}</div>
+            <div className="mt-2 text-[14px] text-zinc-300 whitespace-pre-wrap leading-relaxed max-h-[55vh] overflow-y-auto pr-2 break-words select-text">{req.message}</div>
           </div>
         </div>
         <div className="px-5 py-3.5 bg-[#16181b] border-t border-[#2d3038] flex flex-wrap justify-end gap-2">
