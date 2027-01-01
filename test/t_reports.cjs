@@ -110,6 +110,16 @@ function winnerOf(name) {
     assert.ok(fs.existsSync(at('update\\GTAIV.EFLC.FusionFix\\GTAIV.EFLC.FusionFix.img'))); P.uninstallMod('FF'); P.uninstallMod('zz Mod');
     assert.deepStrictEqual(fs.existsSync(at('update')) ? fs.readdirSync(at('update')) : [], []);
 
+    // ---- layouts seen on Nexus: several versions in one download, files in folders named like an archive, episodes
+    w(M, 'Layouts\\1.0.7.0 and 1.0.8.0\\scripts\\Ped.net.dll', 'old'); w(M, 'Layouts\\Complete Edition\\scripts\\Ped.net.dll', 'new');
+    w(M, 'Layouts\\pc\\data\\maps\\manhat05.img\\wall.wpl', 'map'); w(M, 'Layouts\\TLAD\\pc\\models\\cdimages\\vehicles.img\\x.wft', 'tlad');
+    await install('Layouts');
+    assert.strictEqual(read('scripts\\Ped.net.dll'), 'new');
+    assert.ok(F.img.extract(at('update\\Layouts\\layouts.img'), null, 'wall.wpl').toString().startsWith('map'));
+    assert.ok(F.img.extract(at('update\\Layouts\\TLAD\\layouts.img'), null, 'x.wft').toString().startsWith('tlad'));
+    assert.strictEqual(F.img.extract(at('update\\Layouts\\layouts.img'), null, 'x.wft'), null);
+    P.uninstallMod('Layouts');
+
     // ---- a folder picked by hand in the game's own data never overwrites the game
     const r = P.chooseRowFolder({ Source: path.join(M, 'x', 'vehicles.ide') }, at('common\\data')); assert.strictEqual(r.Dest, 'update\\common\\data\\vehicles.ide');
 

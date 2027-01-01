@@ -239,6 +239,7 @@ export const RU_MORE: Record<string, string> = {
   "Look for a newer version": "Проверить новую версию",
   "Version {s} is out": "Вышла версия {s}",
   "'{s}' is up to date.": "«{s}»: последняя версия.",
+  "Left out - for another game version or way of installing (click it to add it anyway)": "Пропущено - для другой версии игры или другого способа установки (нажмите, чтобы всё же добавить)",
   "File name": "Имя файла",
   "Picture...": "Картинка...",
 };

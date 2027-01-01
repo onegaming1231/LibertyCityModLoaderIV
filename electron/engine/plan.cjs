@@ -407,9 +407,28 @@ function parseAssembly(xml) {
   const skippedSources = []; for (const b of skipped) { const sr = /\bsource\s*=\s*"([^"]*)"/gi; let sm; while ((sm = sr.exec(b))) skippedSources.push(dec(sm[1])); }
   return { adds, archives, edits: /<(text|delete)\b/i.test(content), skippedSources };
 }
+// A download with a folder for your game (Complete Edition / Fusion Fix) next to one for old versions or for doing it
+// by hand in OpenIV: only the first is used. Gives the folders to leave out.
+const FOR_US = /complete ?edition|\bCE\b|1\.2\.0|fusion|overloader|mod ?loader/i, NOT_US = /1\.0\.[0-8]\b|downgrad|\bmanual|open ?iv|spark ?iv|\bloose\b|without fusion|no fusion/i;
+function otherVersions(root) {
+  const out = [], look = (d, depth) => {
+    let subs = []; try { subs = fs.readdirSync(d, { withFileTypes: true }).filter(x => x.isDirectory()).map(x => x.name); } catch (e) { return; }
+    if (subs.some(n => FOR_US.test(n) && !NOT_US.test(n))) out.push(...subs.filter(n => NOT_US.test(n) && !FOR_US.test(n)).map(n => path.join(d, n)));
+    if (depth) for (const n of subs) look(path.join(d, n), depth - 1);
+  };
+  const v = gameVersion(); if (!v || isCompleteEdition()) look(root, 2);
+  return out;
+}
+// the .img a mod's models go in; ones for an episode only load there (Fusion Fix looks at the folder name)
+function imgDest(mod, rel) {
+  const ep = (/(?:^|\\)(tlad|tbogt)\\/i.exec(rel) || [])[1];
+  return 'update\\' + mod + '\\' + (ep ? (lc(ep) === 'tlad' ? 'TLAD' : 'TBoGT') + '\\' : '') + C.imgName(mod);
+}
 function buildPlan(root, modName) {
   const rows = [];
-  const files = walkFiles(root).map(fileInfo);
+  const others = otherVersions(root), all = walkFiles(root).map(fileInfo), isOther = (f) => others.some(d => f.full.startsWith(d + path.sep));
+  const files = all.filter(f => !isOther(f));
+  for (const f of all) if (isOther(f)) rows.push(row(f.full, '', 'SKIP', 'Left out - for another game version or way of installing (click it to add it anyway)'));
   const mod = C.cleanName(modName);
   let warning = '';
   // Fusion Fix itself: installed exactly as it ships, your settings are kept
@@ -552,9 +571,16 @@ function buildPlan(root, modName) {
       else rows.push(row(f.full, '', 'MANUAL', "A piece of Niko (clothes/face) - playerped.rpf wasn't found in your game folder"));
       continue;
     }
+    // files the mod keeps in a folder named like an archive (manhat05.img\\wall.wpl): all go into the mod's .img
+    if (/\.img\\/i.test(rel)) {
+      const dest = imgDest(mod, rel), k = lc(dest + '|' + n);
+      if (imgNames.has(k)) rows.push(row(f.full, '', 'SKIP', 'Another copy of this model in the mod - the first one is used'));
+      else { imgNames.add(k); rows.push(row(f.full, dest, 'IMG', 'Packed into an archive Fusion Fix loads')); }
+      continue;
+    }
     if (anchor >= 0) {
       const gp = segs.slice(anchor).join('\\');
-      const packIt = IMG_EXT.includes(e) && (/\\[^\\]+\.img\\/i.test(gp) || /^(update\\)?(tlad\\|tbogt\\)?pc\\models\\cdimages\\[^\\]+$/i.test(gp));
+      const packIt = IMG_EXT.includes(e) && (/^(update\\)?(tlad\\|tbogt\\)?pc\\models\\cdimages\\[^\\]+$/i.test(gp));
       if (!packIt) { rows.push(mapRow(f.full, gp, mod, '')); continue; }
     }
     if (anchor < 0 && KNOWN_PATHS[n]) {
@@ -568,9 +594,11 @@ function buildPlan(root, modName) {
       rows.push(row(f.full, sub, 'GRAPHICS', 'Graphics preset')); continue;
     }
     if (IMG_EXT.includes(e)) {
-      if (imgNames.has(n)) { rows.push(row(f.full, '', 'SKIP', 'Another copy of this model in the mod - the first one is used')); continue; }
-      imgNames.add(n);
+      const ik = lc(imgDest(mod, rel) + '|' + n);
+      if (imgNames.has(ik)) { rows.push(row(f.full, '', 'SKIP', 'Another copy of this model in the mod - the first one is used')); continue; }
+      imgNames.add(ik);
       let hit = null; try { hit = C.findInArchives(f.name); } catch (er) { /* */ }
+      if (/(^|\\)(tlad|tbogt)\\/i.test(rel) && !(hit && /\.rpf$/i.test(hit.Archive))) { rows.push(row(f.full, imgDest(mod, rel), 'IMG', 'Packed into an archive Fusion Fix loads')); continue; }
       if (hit) { rows.push(archiveRow(f.full, hit, mod)); continue; }
       // not in the game's archives: read it (a loose game texture like blips.wtd, or a wrong file name)
       let id = null; try { id = S.identify(f); } catch (er) { /* */ }
@@ -598,7 +626,7 @@ function buildPlan(root, modName) {
     }
     if (e === '.asi' || (inAsiDir && !inScriptDir && !MODEL_EXT.includes(e))) { rows.push(row(f.full, C.relOf(f.full, asiBase), 'GAME FOLDER', 'Plugin')); continue; }
     if (inScriptDir) { rows.push(row(f.full, 'scripts\\' + C.relOf(f.full, scriptBase), 'SCRIPT', '')); continue; }
-    if (e === '.img') { rows.push(row(f.full, 'update\\' + mod + '\\' + f.name, 'OVERLOADER', 'Extra archive (Fusion loads it)')); continue; }
+    if (e === '.img') { rows.push(row(f.full, 'update\\' + mod + '\\' + (/^iv$/i.test(path.basename(f.dir)) ? 'IV\\' : '') + f.name, 'OVERLOADER', 'Extra archive (Fusion loads it)')); continue; }
     if (e !== '.exe') {
       const like = findPlace(f);
       if (!like || like.Score < 95) {
@@ -844,9 +872,9 @@ async function installPlan(plan, opts) {
     if (String(r.Note).startsWith('RTX Remix version of Fusion Fix')) { const keep = J(C.dataDir(), 'rtx-ff-fork', r.Dest); mkParent(keep); fs.copyFileSync(r.Source, keep); }
   }
   const imgRows = rows.filter(r => r.Kind === 'IMG');
-  if (imgRows.length) {
-    const rel = imgRows[0].Dest, dest = C.libFile(mod, rel); mkParent(dest);
-    try { F.img.pack(imgRows.map(r => r.Source), dest); files.push(rel); } catch (e) { status("Couldn't pack the models: " + e.message, 'red'); }
+  for (const rel of new Set(imgRows.map(r => r.Dest))) {
+    const dest = C.libFile(mod, rel); mkParent(dest);
+    try { F.img.pack(imgRows.filter(r => r.Dest === rel).map(r => r.Source), dest); files.push(rel); } catch (e) { status("Couldn't pack the models: " + e.message, 'red'); }
   }
   const arcRows = rows.filter(r => r.Kind === 'ARCHIVE');
   const archives = [];
